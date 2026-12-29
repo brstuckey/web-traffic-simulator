@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import subprocess
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -30,6 +31,17 @@ def _git_version() -> dict:
 
 
 VERSION = _git_version()
+
+_version_cache: tuple[float, dict] = (0.0, VERSION)
+
+
+def get_version() -> dict:
+    """Deployed commit info, refreshed from git at most every 15 s."""
+    global _version_cache
+    now = time.monotonic()
+    if now - _version_cache[0] >= 15:
+        _version_cache = (now, _git_version())
+    return _version_cache[1]
 
 
 @asynccontextmanager
@@ -61,7 +73,7 @@ class BiasBody(BaseModel):
 
 @app.get("/api/status")
 async def get_status():
-    return {**engine.status(), "version": VERSION}
+    return {**engine.status(), "version": get_version()}
 
 
 @app.post("/api/sessions")

@@ -1,0 +1,66 @@
+# Web Traffic Simulator
+
+Simulates real HTTP/HTTPS browsing traffic with headless Chromium
+(Playwright), plus a small web control panel to scale, monitor, and
+pause/resume the simulation.
+
+## How it works
+
+- A single headless Chromium instance hosts one **browser context per
+  session** (isolated cookies/storage), so dozens of sessions share one
+  browser process.
+- Each session performs a **random walk**: it loads a seed site
+  (NY Times, Wikipedia, CNN, ESPN, BBC, …), extracts all links, clicks a
+  random one (70% chance of staying on the same site, preferring
+  not-yet-visited pages), waits a random **3–15 s**, and repeats until
+  stopped or paused.
+- Traffic is measured at the wire level via the Chrome DevTools Protocol
+  (`Network.loadingFinished` → `encodedDataLength`), so images, scripts,
+  and other subresources all count toward the MB totals.
+
+## Control panel
+
+Open `http://<host>:8080/` for:
+
+- **Sessions** — set the number of active simulation sessions (−/+/Apply).
+- **Pages crawled** — total successful page loads.
+- **Traffic generated** — total MB/GB transferred and over what duration.
+- **Pause all / Resume all** — freezes/resumes every session.
+- Per-session table: state, current URL, pages, traffic, elapsed, last error.
+
+## API
+
+| Endpoint | Method | Purpose |
+|---|---|---|
+| `/api/status` | GET | full status snapshot (UI polls every 2 s) |
+| `/api/sessions` | POST `{"sessions": N}` | set target session count (0–200) |
+| `/api/pause` | POST | pause all sessions |
+| `/api/resume` | POST | resume all sessions |
+
+## Install / run
+
+```bash
+python3 -m venv venv
+venv/bin/pip install -r requirements.txt
+venv/bin/playwright install chromium
+sudo venv/bin/playwright install-deps chromium   # system libraries
+venv/bin/uvicorn main:app --host 0.0.0.0 --port 8080
+```
+
+A systemd unit lives in `deploy/trafficsim.service`.
+
+## Sizing notes
+
+- Each session is a full browser context rendering real pages; expect
+  roughly 100–300 MB of RAM per active session depending on the sites.
+- A 2 vCPU / 4 GB VM is comfortable up to ~10–15 sessions; for dozens,
+  give the VM more RAM/vCPUs.
+- Seed sites are in `SEED_SITES` in `engine.py` — edit and restart.
+
+## Notes
+
+- This intentionally generates real traffic to public sites; it does not
+  bypass paywalls or log in. Some sites may serve CAPTCHAs to headless
+  browsers — those pages still count as crawled traffic.
+- The browser falls back to `--no-sandbox` on kernels that restrict
+  unprivileged user namespaces.

@@ -1,0 +1,16 @@
+[Unit]
+Description=Web Traffic Simulator
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=trafficsim
+WorkingDirectory=/home/trafficsim/app
+ExecStart=/home/trafficsim/app/venv/bin/uvicorn main:app --host 0.0.0.0 --port 8080
+Restart=always
+RestartSec=3
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Web Traffic Simulator</title>
+<style>
+  :root { --bg:#0d1117; --panel:#161b22; --border:#30363d; --text:#e6edf3; --muted:#8b949e; --accent:#58a6ff; --green:#3fb950; --red:#f85149; --yellow:#d29922; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; align-items:center; gap:12px; padding:14px 24px; border-bottom:1px solid var(--border); position:sticky; top:0; background:var(--bg); z-index:1; }
+  h1 { font-size:18px; margin:0; }
+  .badge { padding:2px 10px; border-radius:12px; font-size:12px; font-weight:600; }
+  .badge.running { background:rgba(63,185,80,.15); color:var(--green); }
+  .badge.paused { background:rgba(210,169,34,.18); color:var(--yellow); }
+  .muted { color:var(--muted); }
+  main { padding:24px; max-width:1280px; margin:0 auto; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:16px; margin-bottom:20px; }
+  .card { background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:16px; }
+  .card .label { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.05em; }
+  .card .value { font-size:28px; font-weight:700; margin-top:6px; font-variant-numeric:tabular-nums; }
+  .card .sub { color:var(--muted); font-size:12px; margin-top:6px; }
+  .controls { background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:14px 16px; margin-bottom:20px; display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+  .controls .grow { flex:1; }
+  button { background:#21262d; color:var(--text); border:1px solid var(--border); border-radius:6px; padding:8px 14px; font-size:14px; cursor:pointer; }
+  button:hover { background:#30363d; }
+  button.primary { background:#238636; border-color:#2ea043; }
+  button.primary:hover { background:#2ea043; }
+  button.warn { background:#9e6a03; border-color:#d29922; color:#fff; }
+  button.warn:hover { background:#b07d0a; }
+  button:disabled { opacity:.5; cursor:default; }
+  input[type=number] { width:90px; background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:8px 10px; font-size:14px; }
+  table { width:100%; border-collapse:collapse; background:var(--panel); border:1px solid var(--border); }
+  th,td { text-align:left; padding:8px 12px; border-bottom:1px solid var(--border); font-size:13px; }
+  th { color:var(--muted); font-weight:600; text-transform:uppercase; font-size:11px; letter-spacing:.05em; }
+  tr:last-child td { border-bottom:none; }
+  td.url { max-width:430px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  td.num { font-variant-numeric:tabular-nums; }
+  .state { font-weight:600; }
+  .state.running { color:var(--green); }
+  .state.paused { color:var(--yellow); }
+  .state.stopped { color:var(--muted); }
+  .state.starting { color:var(--accent); }
+  .err { color:var(--red); font-size:12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Web Traffic Simulator</h1>
+  <span id="badge" class="badge paused">loading…</span>
+  <span class="muted" id="uptime"></span>
+</header>
+<main>
+  <div class="cards">
+    <div class="card">
+      <div class="label">Active sessions</div>
+      <div class="value" id="c-active">–</div>
+      <div class="sub" id="c-active-sub"></div>
+    </div>
+    <div class="card">
+      <div class="label">Pages crawled</div>
+      <div class="value" id="c-pages">–</div>
+      <div class="sub">successful page loads, all sessions</div>
+    </div>
+    <div class="card">
+      <div class="label">Traffic generated</div>
+      <div class="value" id="c-mb">–</div>
+      <div class="sub" id="c-mb-sub"></div>
+    </div>
+    <div class="card">
+      <div class="label">Duration</div>
+      <div class="value" id="c-dur">–</div>
+      <div class="sub">engine uptime (wall clock)</div>
+    </div>
+  </div>
+
+  <div class="controls">
+    <strong>Simulation sessions</strong>
+    <button id="btn-down" title="one fewer">&minus;</button>
+    <input type="number" id="target" min="0" max="200" value="0">
+    <button id="btn-up" title="one more">+</button>
+    <button id="btn-apply" class="primary">Apply</button>
+    <span class="grow"></span>
+    <button id="btn-pause" class="warn">Pause all</button>
+  </div>
+
+  <table>
+    <thead>
+      <tr><th>#</th><th>State</th><th>Current URL</th><th>Pages</th><th>Traffic</th><th>Elapsed</th><th>Last error</th></tr>
+    </thead>
+    <tbody id="rows"><tr><td colspan="7" class="muted">Loading…</td></tr></tbody>
+  </table>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+
+function fmtDur(s) {
+  s = Math.max(0, Math.floor(s || 0));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+  return h + ":" + String(m).padStart(2, "0") + ":" + String(sec).padStart(2, "0");
+}
+function fmtMB(mb) {
+  if (mb >= 1024) return (mb / 1024).toFixed(2) + " GB";
+  if (mb >= 10) return mb.toFixed(1) + " MB";
+  return mb.toFixed(2) + " MB";
+}
+async function api(path, method, body) {
+  const opt = { method: method || "GET", headers: { "Content-Type": "application/json" } };
+  if (body) opt.body = JSON.stringify(body);
+  const r = await fetch(path, opt);
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  return r.json();
+}
+
+let last = null;
+
+function render(d) {
+  last = d;
+  $("badge").textContent = d.paused ? "PAUSED" : "RUNNING";
+  $("badge").className = "badge " + (d.paused ? "paused" : "running");
+  $("uptime").textContent = "uptime " + fmtDur(d.engine_uptime_s) + " · browser " + d.browser;
+
+  const list = d.sessions.list;
+  const active = list.filter((s) => ["starting", "running", "paused"].includes(s.state));
+  $("c-active").textContent = active.length;
+  $("c-active-sub").textContent = "target " + d.sessions.target + " · " + (list.length - active.length) + " stopped";
+  $("c-pages").textContent = d.totals.pages.toLocaleString();
+  $("c-mb").textContent = fmtMB(d.totals.mb);
+  $("c-mb-sub").textContent = "over " + fmtDur(d.engine_uptime_s);
+  $("c-dur").textContent = fmtDur(d.engine_uptime_s);
+
+  const inp = $("target");
+  if (document.activeElement !== inp) inp.value = d.sessions.target;
+  $("btn-pause").textContent = d.paused ? "Resume all" : "Pause all";
+
+  const rows = list.slice(-40).reverse();
+  $("rows").innerHTML = rows.length
+    ? rows.map((s) =>
+        "<tr>" +
+        '<td class="num">' + s.id + "</td>" +
+        '<td><span class="state ' + s.state + '">' + s.state + "</span></td>" +
+        '<td class="url" title="' + String(s.url || "").replace(/"/g, "&quot;") + '">' + (s.url || "—") + "</td>" +
+        '<td class="num">' + s.pages.toLocaleString() + "</td>" +
+        '<td class="num">' + fmtMB(s.mb) + "</td>" +
+        '<td class="num">' + fmtDur(s.elapsed_s) + "</td>" +
+        '<td class="err">' + (s.last_error || "") + "</td>" +
+        "</tr>"
+      ).join("")
+    : '<tr><td colspan="7" class="muted">No sessions yet — set a session count above and press Apply.</td></tr>';
+}
+
+async function refresh() {
+  try { render(await api("/api/status")); } catch (e) { /* service restarting */ }
+}
+
+$("btn-up").onclick = () => { const i = $("target"); i.value = Math.min(200, (parseInt(i.value) || 0) + 1); };
+$("btn-down").onclick = () => { const i = $("target"); i.value = Math.max(0, (parseInt(i.value) || 0) - 1); };
+$("btn-apply").onclick = async () => {
+  $("btn-apply").disabled = true;
+  try { render(await api("/api/sessions", "POST", { sessions: parseInt($("target").value) || 0 })); }
+  catch (e) { /* ignore */ }
+  finally { $("btn-apply").disabled = false; }
+};
+$("btn-pause").onclick = async () => {
+  try { render(await api(last && last.paused ? "/api/resume" : "/api/pause", "POST")); }
+  catch (e) { /* ignore */ }
+};
+$("target").addEventListener("keydown", (e) => { if (e.key === "Enter") $("btn-apply").click(); });
+
+refresh();
+setInterval(refresh, 2000);
+</script>
+</body>
+</html>

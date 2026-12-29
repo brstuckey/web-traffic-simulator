@@ -61,7 +61,8 @@ A systemd unit lives in `deploy/trafficsim.service`.
   roughly 100–300 MB of RAM per active session depending on the sites.
 - A 2 vCPU / 4 GB VM is comfortable up to ~10–15 sessions; for dozens,
   give the VM more RAM/vCPUs.
-- Seed sites are in `SEED_SITES` in `engine.py` — edit and restart.
+- Seed sites live in `seeds.txt` (one URL per line) — edit the file and
+  restart the service; the web UI can also change them at runtime.
 
 ## Notes
 

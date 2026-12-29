@@ -29,6 +29,9 @@
   button.warn { background:#9e6a03; border-color:#d29922; color:#fff; }
   button.warn:hover { background:#b07d0a; }
   button:disabled { opacity:.5; cursor:default; }
+  a.dl { display:inline-block; background:#21262d; color:var(--text); border:1px solid var(--border); border-radius:6px; padding:8px 14px; font-size:14px; text-decoration:none; cursor:pointer; }
+  a.dl:hover { background:#30363d; }
+  textarea { width:100%; background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:8px; font-family:ui-monospace,SFMono-Regular,monospace; font-size:12px; }
   input[type=number] { width:90px; background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:8px 10px; font-size:14px; }
   table { width:100%; border-collapse:collapse; background:var(--panel); border:1px solid var(--border); }
   th,td { text-align:left; padding:8px 12px; border-bottom:1px solid var(--border); font-size:13px; }
@@ -84,6 +87,32 @@
     <button id="btn-pause" class="warn">Pause all</button>
   </div>
 
+  <div class="cards">
+    <div class="card">
+      <div class="label">Speed — delay between clicks</div>
+      <div style="margin-top:10px; display:flex; gap:8px; align-items:center;">
+        min <input type="number" id="dmin" min="0" max="600" step="0.5" style="width:80px"> s
+        max <input type="number" id="dmax" min="0" max="600" step="0.5" style="width:80px"> s
+        <button id="btn-speed" class="primary">Apply</button>
+      </div>
+      <div class="sub">random pause after each page load</div>
+    </div>
+    <div class="card">
+      <div class="label">Visit log</div>
+      <div style="margin-top:10px"><a class="dl" href="/api/log" download="visits.log">&#11015; Download visits.log</a></div>
+      <div class="sub">every page visited, newest last</div>
+    </div>
+    <div class="card" style="grid-column:1/-1">
+      <div class="label">Seed sites — one URL per line</div>
+      <textarea id="seeds" rows="7" spellcheck="false" style="margin-top:10px"></textarea>
+      <div style="margin-top:10px; display:flex; gap:10px; align-items:center;">
+        <button id="btn-seeds" class="primary">Save seeds</button>
+        <span class="muted" id="seeds-msg"></span>
+      </div>
+      <div class="sub">new sessions start on a random seed; running sessions pick changes up on their next re-seed</div>
+    </div>
+  </div>
+
   <table>
     <thead>
       <tr><th>#</th><th>State</th><th>Current URL</th><th>Pages</th><th>Traffic</th><th>Elapsed</th><th>Last error</th></tr>
@@ -109,11 +138,14 @@ async function api(path, method, body) {
   const opt = { method: method || "GET", headers: { "Content-Type": "application/json" } };
   if (body) opt.body = JSON.stringify(body);
   const r = await fetch(path, opt);
-  if (!r.ok) throw new Error("HTTP " + r.status);
-  return r.json();
+  let d = null;
+  try { d = await r.json(); } catch (e) {}
+  if (!r.ok) throw new Error((d && d.error) || ("HTTP " + r.status));
+  return d;
 }
 
 let last = null;
+let seedsDirty = false;
 
 function render(d) {
   last = d;
@@ -133,6 +165,12 @@ function render(d) {
   const inp = $("target");
   if (document.activeElement !== inp) inp.value = d.sessions.target;
   $("btn-pause").textContent = d.paused ? "Resume all" : "Pause all";
+
+  const dmin = $("dmin"), dmax = $("dmax");
+  if (document.activeElement !== dmin) dmin.value = d.delay_min_s;
+  if (document.activeElement !== dmax) dmax.value = d.delay_max_s;
+  const seeds = $("seeds");
+  if (!seedsDirty && document.activeElement !== seeds) seeds.value = (d.seeds || []).join("\n");
 
   const rows = list.slice(-40).reverse();
   $("rows").innerHTML = rows.length
@@ -165,6 +203,27 @@ $("btn-apply").onclick = async () => {
 $("btn-pause").onclick = async () => {
   try { render(await api(last && last.paused ? "/api/resume" : "/api/pause", "POST")); }
   catch (e) { /* ignore */ }
+};
+$("btn-speed").onclick = async () => {
+  try {
+    render(await api("/api/speed", "POST", {
+      min_s: parseFloat($("dmin").value) || 0,
+      max_s: parseFloat($("dmax").value) || 0,
+    }));
+  } catch (e) { /* ignore */ }
+};
+$("seeds").addEventListener("input", () => { seedsDirty = true; });
+$("btn-seeds").onclick = async () => {
+  $("btn-seeds").disabled = true;
+  try {
+    const lines = $("seeds").value.split("\n").map((x) => x.trim()).filter(Boolean);
+    const d = await api("/api/seeds", "POST", { seeds: lines });
+    seedsDirty = false;
+    render(d);
+    $("seeds-msg").textContent = "saved " + d.seeds.length + " seed sites";
+  } catch (e) {
+    $("seeds-msg").textContent = "\u26a0 " + (e.message || e);
+  } finally { $("btn-seeds").disabled = false; }
 };
 $("target").addEventListener("keydown", (e) => { if (e.key === "Enter") $("btn-apply").click(); });
 

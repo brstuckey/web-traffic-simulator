@@ -6,10 +6,10 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
-from engine import TrafficEngine
+from engine import LOG_PATH, TrafficEngine
 
 engine = TrafficEngine()
 BASE = Path(__file__).resolve().parent
@@ -26,6 +26,15 @@ app = FastAPI(title="Web Traffic Simulator", lifespan=lifespan)
 
 class SessionTarget(BaseModel):
     sessions: int = Field(ge=0, le=200)
+
+
+class SeedsBody(BaseModel):
+    seeds: list[str]
+
+
+class SpeedBody(BaseModel):
+    min_s: float = Field(ge=0, le=600)
+    max_s: float = Field(ge=0, le=600)
 
 
 @app.get("/api/status")
@@ -49,6 +58,28 @@ async def pause():
 async def resume():
     await engine.resume()
     return engine.status()
+
+
+@app.post("/api/seeds")
+async def set_seeds(b: SeedsBody):
+    try:
+        await engine.set_seeds(b.seeds)
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    return engine.status()
+
+
+@app.post("/api/speed")
+async def set_speed(b: SpeedBody):
+    await engine.set_speed(b.min_s, b.max_s)
+    return engine.status()
+
+
+@app.get("/api/log")
+async def get_log():
+    if not LOG_PATH.exists():
+        return PlainTextResponse("(no visits logged yet)")
+    return FileResponse(LOG_PATH, media_type="text/plain", filename="visits.log")
 
 
 @app.get("/")

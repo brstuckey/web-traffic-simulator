@@ -14,6 +14,7 @@ import asyncio
 import random
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 from urllib.parse import urlparse
 
 from playwright.async_api import async_playwright
@@ -39,6 +40,13 @@ SEED_SITES = [
     "https://foxnews.com/",
     "https://www.independent.co.uk/",
 ]
+
+# Default delay between clicks (seconds); adjustable via the UI/API.
+DEFAULT_DELAY_MIN = 3.0
+DEFAULT_DELAY_MAX = 15.0
+
+# Append-only log of every page visited (downloadable via /api/log).
+LOG_PATH = Path(__file__).resolve().parent / "visits.log"
 
 USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
@@ -98,6 +106,9 @@ class TrafficEngine:
     def __init__(self) -> None:
         self.paused = False
         self.target = 0
+        self.seeds = list(SEED_SITES)
+        self.delay_min = DEFAULT_DELAY_MIN
+        self.delay_max = DEFAULT_DELAY_MAX
         self.playwright = None
         self.browser = None
         self.sessions: dict[int, Session] = {}
@@ -197,10 +208,45 @@ class TrafficEngine:
             if s.state == "paused":
                 s.state = "running"
 
+    def _seed(self) -> str:
+        """Random seed site for a fresh walk."""
+        return random.choice(self.seeds) if self.seeds else "https://en.wikipedia.org/wiki/Main_Page"
+
+    @staticmethod
+    def _log_visit(s: Session, url: str) -> None:
+        """Append one line per visited page to the downloadable log."""
+        try:
+            ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            with open(LOG_PATH, "a", encoding="utf-8") as f:
+                f.write(f"{ts}  session={s.id}  {url}\n")
+        except Exception:
+            pass
+
+    async def set_seeds(self, seeds: list[str]) -> None:
+        """Replace the seed-site list (validated, de-duplicated)."""
+        cleaned: list[str] = []
+        for x in seeds:
+            x = x.strip()
+            if not x or not x.startswith(("http://", "https://")):
+                continue
+            if x not in cleaned:
+                cleaned.append(x)
+        if not cleaned:
+            raise ValueError("need at least one valid http(s) seed site")
+        self.seeds = cleaned
+
+    async def set_speed(self, min_s: float, max_s: float) -> None:
+        """Adjust the random delay between clicks (seconds)."""
+        lo = max(0.0, min(float(min_s), 600.0))
+        hi = max(0.0, min(float(max_s), 600.0))
+        if hi < lo:
+            lo, hi = hi, lo
+        self.delay_min, self.delay_max = lo, hi
+
     # ---- the random walk ----------------------------------------------------
     async def _session_loop(self, s: Session) -> None:
         try:
-            url = random.choice(SEED_SITES)
+            url = self._seed()
             fails = 0
             while not self._stop.is_set():
                 if self.paused:
@@ -226,16 +272,17 @@ class TrafficEngine:
                     await s.page.goto(url, wait_until="domcontentloaded", timeout=45_000)
                     s.pages += 1
                     s.url = s.page.url
+                    self._log_visit(s, s.page.url)
                     s.last_error = None
                     fails = 0
                     links = await self._extract_links(s)
-                    slept_paused = await self._pauseable_sleep(random.uniform(3, 15))
-                    url = self._pick_link(s, links) or random.choice(SEED_SITES)
+                    slept_paused = await self._pauseable_sleep(random.uniform(self.delay_min, self.delay_max))
+                    url = self._pick_link(s, links) or self._seed()
                 except Exception as e:  # navigation/extraction failure -> keep walking
                     fails += 1
                     s.last_error = f"{type(e).__name__}: {str(e)[:140]}"
                     if fails >= 3:
-                        url = random.choice(SEED_SITES)
+                        url = self._seed()
                         fails = 0
                     else:
                         url = await self._next_link(s) or random.choice(SEED_SITES)
@@ -358,6 +405,9 @@ class TrafficEngine:
         uptime = (time.monotonic() - self.monotonic_start) if self.monotonic_start else 0.0
         return {
             "paused": self.paused,
+            "seeds": self.seeds,
+            "delay_min_s": self.delay_min,
+            "delay_max_s": self.delay_max,
             "browser": "running" if (self.browser is not None and self.browser.is_connected()) else "stopped",
             "engine_uptime_s": round(uptime, 1),
             "engine_started": self.started_at.isoformat() if self.started_at else None,

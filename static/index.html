@@ -114,6 +114,10 @@
     <label>median <input type="number" id="dmedian" min="0" max="600" step="0.5" style="width:80px"> s</label>
     <label>std dev <input type="number" id="dstd" min="0" max="600" step="0.5" style="width:80px"> s</label>
     <button id="btn-speed" class="primary">Apply</button>
+    <span style="width:1px; align-self:stretch; background:var(--border); margin:0 8px;"></span>
+    <strong title="0 = always stay on the current site, 100 = always explore">Explore bias</strong>
+    <input type="range" id="bias" min="0" max="100" step="5" value="30" style="width:130px" title="0 = stay on current site · 100 = explore">
+    <span class="muted" id="bias-label" style="font-size:12px; min-width:100px;">30 · mostly stay</span>
     <span class="grow"></span>
     <button id="btn-pause" class="warn">Pause all</button>
   </div>
@@ -197,6 +201,9 @@ function render(d) {
   const dmed = $("dmedian"), dstd = $("dstd");
   if (!speedDirty && document.activeElement !== dmed) dmed.value = d.delay_median_s;
   if (!speedDirty && document.activeElement !== dstd) dstd.value = d.delay_std_s;
+  const bias = $("bias");
+  if (document.activeElement !== bias) bias.value = d.explore_bias;
+  $("bias-label").textContent = Math.round(parseFloat(bias.value)) + " · " + biasWord(parseFloat(bias.value));
   const seeds = $("seeds");
   if (!seedsDirty && document.activeElement !== seeds) seeds.value = (d.seeds || []).join("\n");
   $("seeds-count").textContent = (d.seeds || []).length;
@@ -246,6 +253,14 @@ function chartSvg(svg, pts, get, maxV, color, windowSec) {
 }
 
 function fmtClock(t) { return new Date(t * 1000).toLocaleTimeString(); }
+
+function biasWord(v) {
+  if (v <= 5) return "stay";
+  if (v <= 35) return "mostly stay";
+  if (v < 65) return "balanced";
+  if (v < 95) return "mostly explore";
+  return "explore";
+}
 
 async function refreshCharts() {
   try {
@@ -301,6 +316,14 @@ $("btn-pause").onclick = async () => {
 };
 $("dmedian").addEventListener("input", () => { speedDirty = true; });
 $("dstd").addEventListener("input", () => { speedDirty = true; });
+$("bias").addEventListener("input", () => {
+  const v = parseFloat($("bias").value);
+  $("bias-label").textContent = Math.round(v) + " · " + biasWord(v);
+});
+$("bias").addEventListener("change", async () => {
+  try { render(await api("/api/bias", "POST", { bias: parseFloat($("bias").value) || 0 })); }
+  catch (e) { /* ignore */ }
+});
 $("btn-speed").onclick = async () => {
   try {
     const d = await api("/api/speed", "POST", {

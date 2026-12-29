@@ -28,6 +28,8 @@ Open `http://<host>:8080/` for:
 - **Pause all / Resume all** — freezes/resumes every session.
 - **Speed** — the delay between clicks: median + standard deviation
   (normal distribution, clamped at 0).
+- **Explore bias** — slider from staying on the current site (0) to
+  exploring (100); applies to every session.
 - **Seed sites** — edit the list of sites new walks start on.
 - **Visit log** — download a txt file of every page visited.
 - Per-session table: state, current URL, pages, traffic, elapsed, last error.
@@ -42,6 +44,7 @@ Open `http://<host>:8080/` for:
 | `/api/resume` | POST | resume all sessions |
 | `/api/seeds` | POST `{"seeds": [...]}` | replace the seed-site list |
 | `/api/speed` | POST `{"median_s": x, "std_s": y}` | adjust the delay distribution |
+| `/api/bias` | POST `{"bias": 0-100}` | set the stay-vs-explore bias |
 | `/api/log` | GET | download `visits.log` (every page visited) |
 
 ## Install / run

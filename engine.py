@@ -121,6 +121,7 @@ class TrafficEngine:
         self.seeds = load_seeds()
         self.delay_median = DEFAULT_DELAY_MEDIAN
         self.delay_std = DEFAULT_DELAY_STD
+        self.explore_bias = 30.0  # 0 = stay on current site, 100 = explore
         self.playwright = None
         self.browser = None
         self.sessions: dict[int, Session] = {}
@@ -258,6 +259,10 @@ class TrafficEngine:
         """Adjust the delay distribution between clicks (seconds)."""
         self.delay_median = max(0.0, min(float(median_s), 600.0))
         self.delay_std = max(0.0, min(float(std_s), 600.0))
+
+    async def set_explore_bias(self, bias: float) -> None:
+        """0 = always stay on the current site, 100 = always explore."""
+        self.explore_bias = max(0.0, min(float(bias), 100.0))
 
     # ---- the random walk ----------------------------------------------------
     async def _session_loop(self, s: Session) -> None:
@@ -423,8 +428,7 @@ class TrafficEngine:
         ]
         return random.choice(cands) if cands else None
 
-    @staticmethod
-    def _pick_link(s: Session, links: list[str]) -> str | None:
+    def _pick_link(self, s: Session, links: list[str]) -> str | None:
         if not links:
             return None
         # Prefer not-yet-visited links so the walk keeps discovering new pages.
@@ -435,10 +439,12 @@ class TrafficEngine:
             l for l in pool
             if urlparse(l).netloc.lower().removeprefix("www.") == cur_site
         ]
-        if same and random.random() < 0.7:
-            choice = random.choice(same)
+        # explore_bias: 0 = always stay on the current site, 100 = always explore
+        p_same = 1.0 - self.explore_bias / 100.0
+        if same and s.rng.random() < p_same:
+            choice = s.rng.choice(same)
         else:
-            choice = random.choice(pool)
+            choice = s.rng.choice(pool)
         key = choice.rstrip("/")
         if len(s.visited) < MAX_VISITED:
             s.visited.add(key)
@@ -481,6 +487,7 @@ class TrafficEngine:
             "seeds": self.seeds,
             "delay_median_s": self.delay_median,
             "delay_std_s": self.delay_std,
+            "explore_bias": self.explore_bias,
             "browser": "running" if (self.browser is not None and self.browser.is_connected()) else "stopped",
             "engine_uptime_s": round(uptime, 1),
             "engine_started": self.started_at.isoformat() if self.started_at else None,

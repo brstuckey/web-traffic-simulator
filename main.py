@@ -38,6 +38,10 @@ class SpeedBody(BaseModel):
     std_s: float = Field(ge=0, le=600)
 
 
+class BiasBody(BaseModel):
+    bias: float = Field(ge=0, le=100)
+
+
 @app.get("/api/status")
 async def get_status():
     return engine.status()
@@ -73,6 +77,12 @@ async def set_seeds(b: SeedsBody):
 @app.post("/api/speed")
 async def set_speed(b: SpeedBody):
     await engine.set_speed(b.median_s, b.std_s)
+    return engine.status()
+
+
+@app.post("/api/bias")
+async def set_bias(b: BiasBody):
+    await engine.set_explore_bias(b.bias)
     return engine.status()
 
 

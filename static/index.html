@@ -146,6 +146,7 @@ async function api(path, method, body) {
 
 let last = null;
 let seedsDirty = false;
+let targetDirty = false;
 
 function render(d) {
   last = d;
@@ -165,7 +166,7 @@ function render(d) {
   $("c-dur").textContent = fmtDur(d.engine_uptime_s);
 
   const inp = $("target");
-  if (document.activeElement !== inp) inp.value = d.sessions.target;
+  if (!targetDirty && document.activeElement !== inp) inp.value = d.sessions.target;
   $("btn-pause").textContent = d.paused ? "Resume all" : "Pause all";
 
   const dmin = $("dmin"), dmax = $("dmax");
@@ -194,14 +195,27 @@ async function refresh() {
   try { render(await api("/api/status")); } catch (e) { /* service restarting */ }
 }
 
-$("btn-up").onclick = () => { const i = $("target"); i.value = Math.min(200, (parseInt(i.value) || 0) + 1); };
-$("btn-down").onclick = () => { const i = $("target"); i.value = Math.max(0, (parseInt(i.value) || 0) - 1); };
-$("btn-apply").onclick = async () => {
+async function applyTarget() {
   $("btn-apply").disabled = true;
-  try { render(await api("/api/sessions", "POST", { sessions: parseInt($("target").value) || 0 })); }
-  catch (e) { /* ignore */ }
-  finally { $("btn-apply").disabled = false; }
-};
+  try {
+    const d = await api("/api/sessions", "POST", { sessions: parseInt($("target").value) || 0 });
+    targetDirty = false;
+    render(d);
+  } catch (e) {
+    targetDirty = true; // keep the typed value if the commit failed
+  } finally {
+    $("btn-apply").disabled = false;
+  }
+}
+function bumpTarget(delta) {
+  const i = $("target");
+  i.value = Math.max(0, Math.min(200, (parseInt(i.value) || 0) + delta));
+  applyTarget(); // commit immediately so the crawler count updates automatically
+}
+$("btn-up").onclick = () => bumpTarget(1);
+$("btn-down").onclick = () => bumpTarget(-1);
+$("btn-apply").onclick = applyTarget;
+$("target").addEventListener("input", () => { targetDirty = true; });
 $("btn-pause").onclick = async () => {
   try { render(await api(last && last.paused ? "/api/resume" : "/api/pause", "POST")); }
   catch (e) { /* ignore */ }

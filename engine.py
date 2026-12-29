@@ -193,6 +193,9 @@ class TrafficEngine:
 
     async def resume(self) -> None:
         self.paused = False
+        for s in self.sessions.values():
+            if s.state == "paused":
+                s.state = "running"
 
     # ---- the random walk ----------------------------------------------------
     async def _session_loop(self, s: Session) -> None:

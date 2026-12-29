@@ -221,23 +221,28 @@ function render(d) {
 // ---- system load charts -------------------------------------------------
 let chartWindow = 5;
 
-function chartSvg(svg, pts, get, maxV, color) {
+function chartSvg(svg, pts, get, maxV, color, windowSec) {
   const W = 600, H = 90, P = 4;
-  if (!pts || !pts.length || maxV <= 0) { svg.innerHTML = ""; return; }
-  const t0 = pts[0].t, span = Math.max(pts[pts.length - 1].t - t0, 1);
-  const xy = pts.map((p) => {
-    const x = P + ((p.t - t0) / span) * (W - 2 * P);
-    const y = H - P - Math.min(get(p) / maxV, 1) * (H - 2 * P);
-    return x.toFixed(1) + "," + y.toFixed(1);
-  });
+  if (maxV <= 0) { svg.innerHTML = ""; return; }
+  // Always span the full window; missing history draws as a flat zero line.
+  const span = Math.max(windowSec, 1);
+  const t1 = pts && pts.length ? pts[pts.length - 1].t : Date.now() / 1000;
+  const t0 = t1 - span;
   let grid = "";
   for (const f of [0.25, 0.5, 0.75]) {
     const y = (H - P - f * (H - 2 * P)).toFixed(1);
     grid += '<line x1="' + P + '" y1="' + y + '" x2="' + (W - P) + '" y2="' + y + '" stroke="#30363d" stroke-width="1"/>';
   }
-  const fill = P + "," + (H - P) + " " + xy.join(" ") + " " + (W - P) + "," + (H - P);
+  const xy = [P + "," + (H - P)];  // zero baseline at window start
+  for (const p of (pts || [])) {
+    if (p.t < t0) continue;
+    const x = P + ((p.t - t0) / span) * (W - 2 * P);
+    const y = H - P - Math.min(get(p) / maxV, 1) * (H - 2 * P);
+    xy.push(x.toFixed(1) + "," + y.toFixed(1));
+  }
+  xy.push((W - P) + "," + (H - P));
   svg.innerHTML = grid +
-    '<polygon points="' + fill + '" fill="' + color + '" opacity="0.15"/>' +
+    '<polygon points="' + xy.join(" ") + '" fill="' + color + '" opacity="0.15"/>' +
     '<polyline points="' + xy.join(" ") + '" fill="none" stroke="' + color + '" stroke-width="2"/>';
 }
 
@@ -251,9 +256,10 @@ async function refreshCharts() {
     const lastMem = pts.length ? pts[pts.length - 1].mem : null;
     $("cpu-label").innerHTML = "CPU — <strong>" + (lastCpu === null ? "–" : lastCpu + "%") + "</strong> of " + d.vcpus + " vCPUs";
     $("mem-label").innerHTML = "Memory — <strong>" + (lastMem === null ? "–" : fmtMB(lastMem)) + "</strong> of " + fmtMB(d.mem_total_mb);
-    $("chart-range").textContent = pts.length ? fmtClock(pts[0].t) + " – " + fmtClock(pts[pts.length - 1].t) : "";
-    chartSvg($("cpu-chart"), pts, (p) => p.cpu, 100, "#58a6ff");
-    chartSvg($("mem-chart"), pts, (p) => p.mem, d.mem_total_mb, "#3fb950");
+    const tEnd = pts.length ? pts[pts.length - 1].t : Date.now() / 1000;
+    $("chart-range").textContent = fmtClock(tEnd - chartWindow * 60) + " – " + fmtClock(tEnd);
+    chartSvg($("cpu-chart"), pts, (p) => p.cpu, 100, "#58a6ff", chartWindow * 60);
+    chartSvg($("mem-chart"), pts, (p) => p.mem, d.mem_total_mb, "#3fb950", chartWindow * 60);
     document.querySelectorAll("#range-btns button").forEach((b) => {
       b.className = parseInt(b.dataset.min) === chartWindow ? "primary" : "";
     });

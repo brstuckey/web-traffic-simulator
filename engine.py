@@ -53,7 +53,7 @@ def load_seeds() -> list[str]:
 # Default delay between clicks (seconds): normal distribution around the
 # median, clamped at 0. Adjustable via the UI/API.
 DEFAULT_DELAY_MEDIAN = 9.0
-DEFAULT_DELAY_STD = 3.5
+DEFAULT_DELAY_STD = 4.0
 
 # Append-only log of every page visited (downloadable via /api/log).
 LOG_PATH = Path(__file__).resolve().parent / "visits.log"

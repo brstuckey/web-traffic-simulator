@@ -111,9 +111,8 @@
     <button id="btn-apply" class="primary">Apply</button>
     <span style="width:1px; align-self:stretch; background:var(--border); margin:0 8px;"></span>
     <strong title="random pause after each page load">Speed</strong>
-    <label>median <input type="number" id="dmedian" min="0" max="600" step="0.5" style="width:80px"> s</label>
-    <label>std dev <input type="number" id="dstd" min="0" max="600" step="0.5" style="width:80px"> s</label>
-    <button id="btn-speed" class="primary">Apply</button>
+    <label>median <input type="number" id="dmedian" min="0" max="600" step="1" style="width:80px"> s</label>
+    <label>std dev <input type="number" id="dstd" min="0" max="600" step="1" style="width:80px"> s</label>
     <span style="width:1px; align-self:stretch; background:var(--border); margin:0 8px;"></span>
     <strong title="0 = always stay on the current site, 100 = always explore">Explore bias</strong>
     <input type="range" id="bias" min="0" max="100" step="5" value="30" style="width:130px" title="0 = stay on current site · 100 = explore">
@@ -314,8 +313,26 @@ $("btn-pause").onclick = async () => {
   try { render(await api(last && last.paused ? "/api/resume" : "/api/pause", "POST")); }
   catch (e) { /* ignore */ }
 };
-$("dmedian").addEventListener("input", () => { speedDirty = true; });
-$("dstd").addEventListener("input", () => { speedDirty = true; });
+// speed applies in realtime: debounce typing, then commit
+let speedTimer = null;
+function queueSpeedApply() {
+  speedDirty = true;
+  clearTimeout(speedTimer);
+  speedTimer = setTimeout(async () => {
+    try {
+      const d = await api("/api/speed", "POST", {
+        median_s: parseFloat($("dmedian").value) || 0,
+        std_s: parseFloat($("dstd").value) || 0,
+      });
+      speedDirty = false;
+      render(d);
+    } catch (e) {
+      speedDirty = true; // keep the typed values if the commit failed
+    }
+  }, 500);
+}
+$("dmedian").addEventListener("input", queueSpeedApply);
+$("dstd").addEventListener("input", queueSpeedApply);
 $("bias").addEventListener("input", () => {
   const v = parseFloat($("bias").value);
   $("bias-label").textContent = Math.round(v) + " · " + biasWord(v);
@@ -324,18 +341,6 @@ $("bias").addEventListener("change", async () => {
   try { render(await api("/api/bias", "POST", { bias: parseFloat($("bias").value) || 0 })); }
   catch (e) { /* ignore */ }
 });
-$("btn-speed").onclick = async () => {
-  try {
-    const d = await api("/api/speed", "POST", {
-      median_s: parseFloat($("dmedian").value) || 0,
-      std_s: parseFloat($("dstd").value) || 0,
-    });
-    speedDirty = false;
-    render(d);
-  } catch (e) {
-    speedDirty = true; // keep the typed values if the commit failed
-  }
-};
 $("seeds").addEventListener("input", () => { seedsDirty = true; });
 $("btn-seeds").onclick = async () => {
   $("btn-seeds").disabled = true;

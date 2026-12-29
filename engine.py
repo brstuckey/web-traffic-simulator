@@ -251,64 +251,83 @@ class TrafficEngine:
 
     # ---- the random walk ----------------------------------------------------
     async def _session_loop(self, s: Session) -> None:
+        """Run the session's walk. If anything unexpected kills the walk,
+        clean up, pick a new seed, and start over — sessions never die."""
         try:
-            url = self._seed()
-            fails = 0
             while not self._stop.is_set():
-                if self.paused:
-                    s.state = "paused"
-                    await self._wait_resume()
-                    if self._stop.is_set():
-                        break
-                    s.state = "running"
-                t0 = time.monotonic()
-                slept_paused = 0.0
                 try:
-                    await self.ensure_browser()
-                    if s.context is None or s.context.is_closed():
-                        s.context = await self.browser.new_context(
-                            user_agent=USER_AGENT,
-                            viewport={"width": 1366, "height": 850},
-                            locale="en-US",
-                        )
-                    if s.page is None or s.page.is_closed():
-                        await self._new_page(s)
-                    if s.state == "starting":
-                        s.state = "running"
-                    await s.page.goto(url, wait_until="domcontentloaded", timeout=45_000)
-                    s.pages += 1
-                    s.url = s.page.url
-                    self._log_visit(s, s.page.url)
-                    s.last_error = None
-                    fails = 0
-                    links = await self._extract_links(s)
-                    slept_paused = await self._pauseable_sleep(random.uniform(self.delay_min, self.delay_max))
-                    url = self._pick_link(s, links) or self._seed()
-                except Exception as e:  # navigation/extraction failure -> keep walking
-                    fails += 1
-                    s.last_error = f"{type(e).__name__}: {str(e)[:140]}"
-                    if fails >= 3:
-                        url = self._seed()
-                        fails = 0
-                    else:
-                        url = await self._next_link(s) or random.choice(SEED_SITES)
-                    slept_paused = await self._pauseable_sleep(random.uniform(2, 6))
-                finally:
-                    if not self.paused:
-                        s.elapsed_s += max(0.0, (time.monotonic() - t0) - slept_paused)
-            s.state = "stopped"
+                    await self._walk(s)
+                    break  # walk ended because the engine is stopping
+                except asyncio.CancelledError:
+                    raise
+                except Exception as e:
+                    s.last_error = f"recovered from {type(e).__name__}: {str(e)[:120]}"
+                    try:
+                        if s.context is not None:
+                            await s.context.close()
+                    except Exception:
+                        pass
+                    s.context = None
+                    s.page = None
+                    await asyncio.sleep(2)
         except asyncio.CancelledError:
             s.state = "stopped"
             raise
-        except Exception as e:
-            s.state = "stopped"
-            s.last_error = f"fatal: {type(e).__name__}: {e}"
         finally:
             if s.context is not None:
                 try:
                     await s.context.close()
                 except Exception:
                     pass
+            if s.state != "stopped":
+                s.state = "stopped"
+
+    async def _walk(self, s: Session) -> None:
+        """One continuous random walk; returns when the engine is stopping."""
+        url = self._seed()
+        fails = 0
+        while not self._stop.is_set():
+            if self.paused:
+                s.state = "paused"
+                await self._wait_resume()
+                if self._stop.is_set():
+                    return
+                s.state = "running"
+            t0 = time.monotonic()
+            slept_paused = 0.0
+            try:
+                await self.ensure_browser()
+                if s.context is None or s.context.is_closed():
+                    s.context = await self.browser.new_context(
+                        user_agent=USER_AGENT,
+                        viewport={"width": 1366, "height": 850},
+                        locale="en-US",
+                    )
+                if s.page is None or s.page.is_closed():
+                    await self._new_page(s)
+                if s.state == "starting":
+                    s.state = "running"
+                await s.page.goto(url, wait_until="domcontentloaded", timeout=45_000)
+                s.pages += 1
+                s.url = s.page.url
+                self._log_visit(s, s.page.url)
+                s.last_error = None
+                fails = 0
+                links = await self._extract_links(s)
+                slept_paused = await self._pauseable_sleep(random.uniform(self.delay_min, self.delay_max))
+                url = self._pick_link(s, links) or self._seed()
+            except Exception as e:  # navigation/extraction failure -> keep walking
+                fails += 1
+                s.last_error = f"{type(e).__name__}: {str(e)[:140]}"
+                if fails >= 3:
+                    url = self._seed()  # new seed, start over
+                    fails = 0
+                else:
+                    url = await self._next_link(s) or self._seed()
+                slept_paused = await self._pauseable_sleep(random.uniform(2, 6))
+            finally:
+                if not self.paused:
+                    s.elapsed_s += max(0.0, (time.monotonic() - t0) - slept_paused)
 
     async def _new_page(self, s: Session) -> None:
         s.page = await s.context.new_page()

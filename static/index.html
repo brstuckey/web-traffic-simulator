@@ -88,11 +88,11 @@
   </div>
 
   <div class="cards">
-    <div class="card">
+    <div class="card" style="grid-column: span 2;">
       <div class="label">Speed — delay between clicks</div>
-      <div style="margin-top:10px; display:flex; gap:8px; align-items:center;">
-        min <input type="number" id="dmin" min="0" max="600" step="0.5" style="width:80px"> s
-        max <input type="number" id="dmax" min="0" max="600" step="0.5" style="width:80px"> s
+      <div style="margin-top:10px; display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+        <label>min <input type="number" id="dmin" min="0" max="600" step="0.5" style="width:80px"> s</label>
+        <label>max <input type="number" id="dmax" min="0" max="600" step="0.5" style="width:80px"> s</label>
         <button id="btn-speed" class="primary">Apply</button>
       </div>
       <div class="sub">random pause after each page load</div>
@@ -159,7 +159,9 @@ function render(d) {
   $("c-active-sub").textContent = "target " + d.sessions.target + " · " + (list.length - active.length) + " stopped";
   $("c-pages").textContent = d.totals.pages.toLocaleString();
   $("c-mb").textContent = fmtMB(d.totals.mb);
-  $("c-mb-sub").textContent = "over " + fmtDur(d.engine_uptime_s);
+  const rate = d.engine_uptime_s > 0 ? (d.totals.mb / d.engine_uptime_s) * 3600 / 1024 : 0;
+  const rateStr = rate >= 100 ? rate.toFixed(0) : rate >= 1 ? rate.toFixed(1) : rate.toFixed(2);
+  $("c-mb-sub").textContent = "about " + rateStr + " GB per hour";
   $("c-dur").textContent = fmtDur(d.engine_uptime_s);
 
   const inp = $("target");

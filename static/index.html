@@ -38,6 +38,8 @@
   th { color:var(--muted); font-weight:600; text-transform:uppercase; font-size:11px; letter-spacing:.05em; }
   tr:last-child td { border-bottom:none; }
   td.url { max-width:430px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  td.url a { color:var(--accent); text-decoration:none; }
+  td.url a:hover { text-decoration:underline; }
   td.num { font-variant-numeric:tabular-nums; }
   .state { font-weight:600; }
   .state.running { color:var(--green); }
@@ -124,6 +126,7 @@
 <script>
 const $ = (id) => document.getElementById(id);
 
+function esc(x) { return String(x).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
 function fmtDur(s) {
   s = Math.max(0, Math.floor(s || 0));
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
@@ -175,13 +178,13 @@ function render(d) {
   const seeds = $("seeds");
   if (!seedsDirty && document.activeElement !== seeds) seeds.value = (d.seeds || []).join("\n");
 
-  const rows = list.slice(-40).reverse();
+  const rows = list.slice(0, 100);
   $("rows").innerHTML = rows.length
     ? rows.map((s) =>
         "<tr>" +
         '<td class="num">' + s.id + "</td>" +
         '<td><span class="state ' + s.state + '">' + s.state + "</span></td>" +
-        '<td class="url" title="' + String(s.url || "").replace(/"/g, "&quot;") + '">' + (s.url || "—") + "</td>" +
+        '<td class="url" title="' + esc(s.url || "") + '">' + (s.url ? '<a href="' + esc(s.url) + '" target="_blank" rel="noopener noreferrer">' + esc(s.url) + "</a>" : "—") + "</td>" +
         '<td class="num">' + s.pages.toLocaleString() + "</td>" +
         '<td class="num">' + fmtMB(s.mb) + "</td>" +
         '<td class="num">' + fmtDur(s.elapsed_s) + "</td>" +

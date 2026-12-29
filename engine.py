@@ -96,6 +96,8 @@ class Session:
         self.started_mono = time.monotonic()
         self.started_at = datetime.now(timezone.utc)
         self.visited: set[str] = set()
+        self.rng = random.Random()  # independent random draws per session
+        self.phase = random.uniform(0, 3)  # one-time de-sync offset
 
     def to_dict(self) -> dict:
         return {
@@ -296,6 +298,7 @@ class TrafficEngine:
         """One continuous random walk; returns when the engine is stopping."""
         url = self._seed()
         fails = 0
+        first = True
         while not self._stop.is_set():
             if self.paused:
                 s.state = "paused"
@@ -306,6 +309,11 @@ class TrafficEngine:
             t0 = time.monotonic()
             slept_paused = 0.0
             try:
+                if first:
+                    # one-time random phase so sessions spawned together
+                    # don't navigate in lockstep
+                    first = False
+                    slept_paused += await self._pauseable_sleep(s.phase)
                 await self.ensure_browser()
                 if s.context is None or s.context.is_closed():
                     s.context = await self.browser.new_context(
@@ -324,8 +332,15 @@ class TrafficEngine:
                 self._log_visit(s, s.page.url)
                 s.last_error = None
                 fails = 0
+                # the inter-click timer starts after the page has finished
+                # loading (best-effort full-load wait, capped at 10 s)
+                try:
+                    await s.page.wait_for_load_state("load", timeout=10_000)
+                except Exception:
+                    pass
                 links = await self._extract_links(s)
-                slept_paused = await self._pauseable_sleep(random.uniform(self.delay_min, self.delay_max))
+                delay = s.rng.uniform(self.delay_min, self.delay_max)
+                slept_paused += await self._pauseable_sleep(delay)
                 url = self._pick_link(s, links) or self._seed()
             except Exception as e:  # navigation/extraction failure -> keep walking
                 fails += 1
@@ -335,7 +350,7 @@ class TrafficEngine:
                     fails = 0
                 else:
                     url = await self._next_link(s) or self._seed()
-                slept_paused = await self._pauseable_sleep(random.uniform(2, 6))
+                slept_paused += await self._pauseable_sleep(s.rng.uniform(2, 6))
             finally:
                 if not self.paused:
                     s.elapsed_s += max(0.0, (time.monotonic() - t0) - slept_paused)

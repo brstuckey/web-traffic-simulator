@@ -108,7 +108,6 @@
     <button id="btn-down" title="one fewer">&minus;</button>
     <input type="number" id="target" min="0" max="200" value="0">
     <button id="btn-up" title="one more">+</button>
-    <button id="btn-apply" class="primary">Apply</button>
     <span style="width:1px; align-self:stretch; background:var(--border); margin:0 8px;"></span>
     <strong title="random pause after each page load">Speed</strong>
     <label>median <input type="number" id="dmedian" min="0" max="600" step="1" style="width:80px"> s</label>
@@ -221,7 +220,7 @@ function render(d) {
         '<td class="err">' + (s.last_error || "") + "</td>" +
         "</tr>"
       ).join("")
-    : '<tr><td colspan="7" class="muted">No sessions yet — set a session count above and press Apply.</td></tr>';
+    : '<tr><td colspan="7" class="muted">No sessions yet — set a session count above.</td></tr>';
 
   const ver = d.version;
   $("version").innerHTML = ver && ver.commit
@@ -295,16 +294,20 @@ async function refresh() {
 }
 
 async function applyTarget() {
-  $("btn-apply").disabled = true;
   try {
     const d = await api("/api/sessions", "POST", { sessions: parseInt($("target").value) || 0 });
     targetDirty = false;
     render(d);
   } catch (e) {
     targetDirty = true; // keep the typed value if the commit failed
-  } finally {
-    $("btn-apply").disabled = false;
   }
+}
+// sessions apply in realtime: debounce typing, then commit
+let targetTimer = null;
+function queueTargetApply() {
+  targetDirty = true;
+  clearTimeout(targetTimer);
+  targetTimer = setTimeout(applyTarget, 500);
 }
 function bumpTarget(delta) {
   const i = $("target");
@@ -313,8 +316,7 @@ function bumpTarget(delta) {
 }
 $("btn-up").onclick = () => bumpTarget(1);
 $("btn-down").onclick = () => bumpTarget(-1);
-$("btn-apply").onclick = applyTarget;
-$("target").addEventListener("input", () => { targetDirty = true; });
+$("target").addEventListener("input", queueTargetApply);
 $("btn-pause").onclick = async () => {
   try { render(await api(last && last.paused ? "/api/resume" : "/api/pause", "POST")); }
   catch (e) { /* ignore */ }
@@ -360,7 +362,6 @@ $("btn-seeds").onclick = async () => {
     $("seeds-msg").textContent = "\u26a0 " + (e.message || e);
   } finally { $("btn-seeds").disabled = false; }
 };
-$("target").addEventListener("keydown", (e) => { if (e.key === "Enter") $("btn-apply").click(); });
 
 refresh();
 setInterval(refresh, 2000);

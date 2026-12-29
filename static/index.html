@@ -160,7 +160,7 @@ function render(d) {
   const list = d.sessions.list;
   const active = list.filter((s) => ["starting", "running", "paused"].includes(s.state));
   $("c-active").textContent = active.length;
-  $("c-active-sub").textContent = "target " + d.sessions.target + " · " + (list.length - active.length) + " stopped";
+  $("c-active-sub").textContent = "target " + d.sessions.target;
   $("c-pages").textContent = d.totals.pages.toLocaleString();
   $("c-mb").textContent = fmtMB(d.totals.mb);
   const rate = d.engine_uptime_s > 0 ? (d.totals.mb / d.engine_uptime_s) * 3600 / 1024 : 0;
@@ -178,7 +178,7 @@ function render(d) {
   const seeds = $("seeds");
   if (!seedsDirty && document.activeElement !== seeds) seeds.value = (d.seeds || []).join("\n");
 
-  const rows = list.slice(0, 100);
+  const rows = list;
   $("rows").innerHTML = rows.length
     ? rows.map((s) =>
         "<tr>" +

@@ -118,6 +118,8 @@ class TrafficEngine:
         self.playwright = None
         self.browser = None
         self.sessions: dict[int, Session] = {}
+        self.total_pages = 0
+        self.total_bytes = 0
         self.monotonic_start: float | None = None
         self.started_at: datetime | None = None
         self._stop = asyncio.Event()
@@ -201,6 +203,7 @@ class TrafficEngine:
             except Exception:
                 pass
         s.state = "stopped"
+        self.sessions.pop(s.id, None)  # table shows live sessions only
 
     async def pause(self) -> None:
         self.paused = True
@@ -309,6 +312,7 @@ class TrafficEngine:
                     s.state = "running"
                 await s.page.goto(url, wait_until="domcontentloaded", timeout=45_000)
                 s.pages += 1
+                self.total_pages += 1
                 s.url = s.page.url
                 self._log_visit(s, s.page.url)
                 s.last_error = None
@@ -335,11 +339,12 @@ class TrafficEngine:
         await cdp.send("Network.enable")
         cdp.on("Network.loadingFinished", lambda ev: self._account(s, ev))
 
-    @staticmethod
-    def _account(s: Session, ev: dict) -> None:
+    def _account(self, s: Session, ev: dict) -> None:
         """Accumulate wire bytes for finished network requests."""
         try:
-            s.bytes += int(ev.get("encodedDataLength") or 0)
+            n = int(ev.get("encodedDataLength") or 0)
+            s.bytes += n
+            self.total_bytes += n
         except Exception:
             pass
 
@@ -421,12 +426,6 @@ class TrafficEngine:
 
     # ---- status ---------------------------------------------------------------
     def status(self) -> dict:
-        active = [
-            s for s in self.sessions.values()
-            if s.state in ("starting", "running", "paused")
-        ]
-        pages = sum(s.pages for s in self.sessions.values())
-        byts = sum(s.bytes for s in self.sessions.values())
         uptime = (time.monotonic() - self.monotonic_start) if self.monotonic_start else 0.0
         return {
             "paused": self.paused,
@@ -438,8 +437,12 @@ class TrafficEngine:
             "engine_started": self.started_at.isoformat() if self.started_at else None,
             "sessions": {
                 "target": self.target,
-                "active": len(active),
+                "active": len(self.sessions),
                 "list": [s.to_dict() for s in sorted(self.sessions.values(), key=lambda s: s.id)],
             },
-            "totals": {"pages": pages, "bytes": byts, "mb": round(byts / 1048576, 2)},
+            "totals": {
+                "pages": self.total_pages,
+                "bytes": self.total_bytes,
+                "mb": round(self.total_bytes / 1048576, 2),
+            },
         }

@@ -120,13 +120,15 @@
 
   <div class="cards">
     <div class="card" style="grid-column:1/-1">
-      <div class="label">Seed sites — one URL per line</div>
-      <textarea id="seeds" rows="7" spellcheck="false" style="margin-top:10px"></textarea>
-      <div style="margin-top:10px; display:flex; gap:10px; align-items:center;">
-        <button id="btn-seeds" class="primary">Save seeds</button>
-        <span class="muted" id="seeds-msg"></span>
-      </div>
-      <div class="sub">new sessions start on a random seed; running sessions pick changes up on their next re-seed</div>
+      <details>
+        <summary class="label" style="cursor:pointer; user-select:none;">Seed sites — one URL per line (<span id="seeds-count">–</span>)</summary>
+        <textarea id="seeds" rows="7" spellcheck="false" style="margin-top:10px"></textarea>
+        <div style="margin-top:10px; display:flex; gap:10px; align-items:center;">
+          <button id="btn-seeds" class="primary">Save seeds</button>
+          <span class="muted" id="seeds-msg"></span>
+        </div>
+        <div class="sub">new sessions start on a random seed; running sessions pick changes up on their next re-seed</div>
+      </details>
     </div>
   </div>
 
@@ -196,6 +198,7 @@ function render(d) {
   if (document.activeElement !== dmax) dmax.value = d.delay_max_s;
   const seeds = $("seeds");
   if (!seedsDirty && document.activeElement !== seeds) seeds.value = (d.seeds || []).join("\n");
+  $("seeds-count").textContent = (d.seeds || []).length;
 
   const rows = list;
   $("rows").innerHTML = rows.length

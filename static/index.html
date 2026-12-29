@@ -55,6 +55,8 @@
   <h1>Web Traffic Simulator</h1>
   <span id="badge" class="badge paused">loading…</span>
   <span class="muted" id="uptime"></span>
+  <span style="flex:1"></span>
+  <button id="btn-pause" class="warn">Pause all</button>
 </header>
 <main>
   <div class="card" style="margin-bottom:20px;">
@@ -104,7 +106,7 @@
   </div>
 
   <div class="controls">
-    <strong>Simulation</strong>
+    <strong>Sessions</strong>
     <button id="btn-down" title="one fewer">&minus;</button>
     <input type="number" id="target" min="0" max="200" value="0">
     <button id="btn-up" title="one more">+</button>
@@ -116,8 +118,6 @@
     <strong title="0 = always stay on the current site, 100 = always explore">Explore bias</strong>
     <input type="range" id="bias" min="0" max="100" step="5" value="30" style="width:130px" title="0 = stay on current site · 100 = explore">
     <span class="muted" id="bias-label" style="font-size:12px; min-width:100px;">30 · mostly stay</span>
-    <span class="grow"></span>
-    <button id="btn-pause" class="warn">Pause all</button>
   </div>
 
   <div class="cards">

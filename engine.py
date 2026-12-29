@@ -13,9 +13,12 @@ from __future__ import annotations
 import asyncio
 import random
 import time
+from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
+
+import psutil
 
 from playwright.async_api import async_playwright
 
@@ -124,6 +127,8 @@ class TrafficEngine:
         self.started_at: datetime | None = None
         self._stop = asyncio.Event()
         self._lock = asyncio.Lock()
+        self.samples: deque = deque(maxlen=2000)  # ~66 min at 2 s samples
+        self._metrics_task: asyncio.Task | None = None
 
     # ---- lifecycle -------------------------------------------------------
     async def ensure_browser(self) -> None:
@@ -150,6 +155,8 @@ class TrafficEngine:
 
     async def shutdown(self) -> None:
         self._stop.set()
+        if self._metrics_task is not None and not self._metrics_task.done():
+            self._metrics_task.cancel()
         async with self._lock:
             for s in list(self.sessions.values()):
                 await self._teardown(s)
@@ -423,6 +430,35 @@ class TrafficEngine:
         if len(s.visited) < MAX_VISITED:
             s.visited.add(key)
         return choice
+
+    # ---- system metrics ---------------------------------------------------
+    def start_metrics(self) -> None:
+        """Start the CPU/memory sampler (called once at service start)."""
+        if self._metrics_task is None or self._metrics_task.done():
+            psutil.cpu_percent(interval=None)  # prime the baseline
+            self._metrics_task = asyncio.create_task(self._metrics_loop())
+
+    async def _metrics_loop(self) -> None:
+        while True:
+            cpu = psutil.cpu_percent(interval=None)
+            mem = psutil.virtual_memory()
+            self.samples.append({
+                "t": time.time(),
+                "cpu": round(cpu, 1),
+                "mem": round(mem.used / 1048576, 1),
+            })
+            await asyncio.sleep(2)
+
+    def metrics(self, window_min: int) -> dict:
+        cutoff = time.time() - window_min * 60
+        pts = [p for p in self.samples if p["t"] >= cutoff]
+        mem = psutil.virtual_memory()
+        return {
+            "vcpus": psutil.cpu_count(),
+            "mem_total_mb": round(mem.total / 1048576, 1),
+            "window_min": window_min,
+            "points": pts,
+        }
 
     # ---- status ---------------------------------------------------------------
     def status(self) -> dict:

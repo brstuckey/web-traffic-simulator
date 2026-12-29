@@ -17,6 +17,7 @@ BASE = Path(__file__).resolve().parent
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    engine.start_metrics()
     yield
     await engine.shutdown()
 
@@ -73,6 +74,11 @@ async def set_seeds(b: SeedsBody):
 async def set_speed(b: SpeedBody):
     await engine.set_speed(b.min_s, b.max_s)
     return engine.status()
+
+
+@app.get("/api/metrics")
+async def get_metrics(window: int = 5):
+    return engine.metrics(max(1, min(window, 60)))
 
 
 @app.get("/api/log")

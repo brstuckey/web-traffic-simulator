@@ -115,6 +115,29 @@
     </div>
   </div>
 
+  <div class="cards">
+    <div class="card" style="grid-column:1/-1">
+      <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+        <div class="label" style="flex:1">System load</div>
+        <span id="range-btns" style="display:flex; gap:6px;">
+          <button data-min="1">1m</button>
+          <button data-min="5" class="primary">5m</button>
+          <button data-min="30">30m</button>
+          <button data-min="60">60m</button>
+        </span>
+      </div>
+      <div class="sub" id="chart-range" style="text-align:right; margin-top:4px;"></div>
+      <div style="margin-top:8px;">
+        <div class="sub" id="cpu-label">CPU</div>
+        <svg id="cpu-chart" viewBox="0 0 600 140" preserveAspectRatio="none" style="width:100%; height:140px; display:block;"></svg>
+      </div>
+      <div style="margin-top:12px;">
+        <div class="sub" id="mem-label">Memory</div>
+        <svg id="mem-chart" viewBox="0 0 600 140" preserveAspectRatio="none" style="width:100%; height:140px; display:block;"></svg>
+      </div>
+    </div>
+  </div>
+
   <table>
     <thead>
       <tr><th>#</th><th>State</th><th>Current URL</th><th>Pages</th><th>Traffic</th><th>Elapsed</th><th>Last error</th></tr>
@@ -194,8 +217,55 @@ function render(d) {
     : '<tr><td colspan="7" class="muted">No sessions yet — set a session count above and press Apply.</td></tr>';
 }
 
+// ---- system load charts -------------------------------------------------
+let chartWindow = 5;
+
+function chartSvg(svg, pts, get, maxV, color) {
+  const W = 600, H = 140, P = 4;
+  if (!pts || !pts.length || maxV <= 0) { svg.innerHTML = ""; return; }
+  const t0 = pts[0].t, span = Math.max(pts[pts.length - 1].t - t0, 1);
+  const xy = pts.map((p) => {
+    const x = P + ((p.t - t0) / span) * (W - 2 * P);
+    const y = H - P - Math.min(get(p) / maxV, 1) * (H - 2 * P);
+    return x.toFixed(1) + "," + y.toFixed(1);
+  });
+  let grid = "";
+  for (const f of [0.25, 0.5, 0.75]) {
+    const y = (H - P - f * (H - 2 * P)).toFixed(1);
+    grid += '<line x1="' + P + '" y1="' + y + '" x2="' + (W - P) + '" y2="' + y + '" stroke="#30363d" stroke-width="1"/>';
+  }
+  const fill = P + "," + (H - P) + " " + xy.join(" ") + " " + (W - P) + "," + (H - P);
+  svg.innerHTML = grid +
+    '<polygon points="' + fill + '" fill="' + color + '" opacity="0.15"/>' +
+    '<polyline points="' + xy.join(" ") + '" fill="none" stroke="' + color + '" stroke-width="2"/>';
+}
+
+function fmtClock(t) { return new Date(t * 1000).toLocaleTimeString(); }
+
+async function refreshCharts() {
+  try {
+    const d = await api("/api/metrics?window=" + chartWindow);
+    const pts = d.points || [];
+    const lastCpu = pts.length ? pts[pts.length - 1].cpu : null;
+    const lastMem = pts.length ? pts[pts.length - 1].mem : null;
+    $("cpu-label").innerHTML = "CPU — <strong>" + (lastCpu === null ? "–" : lastCpu + "%") + "</strong> of " + d.vcpus + " vCPUs";
+    $("mem-label").innerHTML = "Memory — <strong>" + (lastMem === null ? "–" : fmtMB(lastMem)) + "</strong> of " + fmtMB(d.mem_total_mb);
+    $("chart-range").textContent = pts.length ? fmtClock(pts[0].t) + " – " + fmtClock(pts[pts.length - 1].t) : "";
+    chartSvg($("cpu-chart"), pts, (p) => p.cpu, 100, "#58a6ff");
+    chartSvg($("mem-chart"), pts, (p) => p.mem, d.mem_total_mb, "#3fb950");
+    document.querySelectorAll("#range-btns button").forEach((b) => {
+      b.className = parseInt(b.dataset.min) === chartWindow ? "primary" : "";
+    });
+  } catch (e) { /* service restarting */ }
+}
+
+document.querySelectorAll("#range-btns button").forEach((b) => {
+  b.onclick = () => { chartWindow = parseInt(b.dataset.min); refreshCharts(); };
+});
+
 async function refresh() {
   try { render(await api("/api/status")); } catch (e) { /* service restarting */ }
+  refreshCharts();
 }
 
 async function applyTarget() {

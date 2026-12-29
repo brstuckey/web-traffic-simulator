@@ -145,6 +145,7 @@
   <div style="margin-top:20px; text-align:center;">
     <a class="dl" href="/api/log" download="visits.log" title="every page visited, newest last">&#11015; Download visits.log</a>
   </div>
+  <div class="muted" id="version" style="text-align:center; margin-top:12px; font-size:12px;"></div>
 </main>
 
 <script>
@@ -221,6 +222,11 @@ function render(d) {
         "</tr>"
       ).join("")
     : '<tr><td colspan="7" class="muted">No sessions yet — set a session count above and press Apply.</td></tr>';
+
+  const ver = d.version;
+  $("version").innerHTML = ver && ver.commit
+    ? 'deployed <a href="https://github.com/brstuckey/web-traffic-simulator/commit/' + esc(ver.commit) + '" style="color:var(--muted)">' + esc(ver.commit) + "</a> · " + (ver.committed ? new Date(ver.committed).toLocaleString() : "")
+    : "";
 }
 
 // ---- system load charts -------------------------------------------------

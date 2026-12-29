@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -13,6 +14,22 @@ from engine import LOG_PATH, TrafficEngine
 
 engine = TrafficEngine()
 BASE = Path(__file__).resolve().parent
+
+
+def _git_version() -> dict:
+    """Deployed commit info from the app's git repo (best-effort)."""
+    try:
+        out = subprocess.run(
+            ["git", "-C", str(BASE), "log", "-1", "--format=%h%x1f%cI"],
+            capture_output=True, text=True, timeout=5,
+        ).stdout.strip()
+        h, when = out.split("\x1f")
+        return {"commit": h, "committed": when}
+    except Exception:
+        return {"commit": None, "committed": None}
+
+
+VERSION = _git_version()
 
 
 @asynccontextmanager
@@ -44,7 +61,7 @@ class BiasBody(BaseModel):
 
 @app.get("/api/status")
 async def get_status():
-    return engine.status()
+    return {**engine.status(), "version": VERSION}
 
 
 @app.post("/api/sessions")

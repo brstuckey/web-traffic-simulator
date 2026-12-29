@@ -26,7 +26,8 @@ Open `http://<host>:8080/` for:
 - **Pages crawled** — total successful page loads.
 - **Traffic generated** — total MB/GB transferred and over what duration.
 - **Pause all / Resume all** — freezes/resumes every session.
-- **Speed** — the random delay between clicks (min/max seconds).
+- **Speed** — the delay between clicks: median + standard deviation
+  (normal distribution, clamped at 0).
 - **Seed sites** — edit the list of sites new walks start on.
 - **Visit log** — download a txt file of every page visited.
 - Per-session table: state, current URL, pages, traffic, elapsed, last error.
@@ -40,7 +41,7 @@ Open `http://<host>:8080/` for:
 | `/api/pause` | POST | pause all sessions |
 | `/api/resume` | POST | resume all sessions |
 | `/api/seeds` | POST `{"seeds": [...]}` | replace the seed-site list |
-| `/api/speed` | POST `{"min_s": x, "max_s": y}` | adjust the delay between clicks |
+| `/api/speed` | POST `{"median_s": x, "std_s": y}` | adjust the delay distribution |
 | `/api/log` | GET | download `visits.log` (every page visited) |
 
 ## Install / run

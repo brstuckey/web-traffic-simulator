@@ -50,9 +50,10 @@ def load_seeds() -> list[str]:
         pass
     return list(FALLBACK_SEEDS)
 
-# Default delay between clicks (seconds); adjustable via the UI/API.
-DEFAULT_DELAY_MIN = 3.0
-DEFAULT_DELAY_MAX = 15.0
+# Default delay between clicks (seconds): normal distribution around the
+# median, clamped at 0. Adjustable via the UI/API.
+DEFAULT_DELAY_MEDIAN = 9.0
+DEFAULT_DELAY_STD = 3.5
 
 # Append-only log of every page visited (downloadable via /api/log).
 LOG_PATH = Path(__file__).resolve().parent / "visits.log"
@@ -118,8 +119,8 @@ class TrafficEngine:
         self.paused = False
         self.target = 0
         self.seeds = load_seeds()
-        self.delay_min = DEFAULT_DELAY_MIN
-        self.delay_max = DEFAULT_DELAY_MAX
+        self.delay_median = DEFAULT_DELAY_MEDIAN
+        self.delay_std = DEFAULT_DELAY_STD
         self.playwright = None
         self.browser = None
         self.sessions: dict[int, Session] = {}
@@ -253,13 +254,10 @@ class TrafficEngine:
             raise ValueError("need at least one valid http(s) seed site")
         self.seeds = cleaned
 
-    async def set_speed(self, min_s: float, max_s: float) -> None:
-        """Adjust the random delay between clicks (seconds)."""
-        lo = max(0.0, min(float(min_s), 600.0))
-        hi = max(0.0, min(float(max_s), 600.0))
-        if hi < lo:
-            lo, hi = hi, lo
-        self.delay_min, self.delay_max = lo, hi
+    async def set_speed(self, median_s: float, std_s: float) -> None:
+        """Adjust the delay distribution between clicks (seconds)."""
+        self.delay_median = max(0.0, min(float(median_s), 600.0))
+        self.delay_std = max(0.0, min(float(std_s), 600.0))
 
     # ---- the random walk ----------------------------------------------------
     async def _session_loop(self, s: Session) -> None:
@@ -339,7 +337,7 @@ class TrafficEngine:
                 except Exception:
                     pass
                 links = await self._extract_links(s)
-                delay = s.rng.uniform(self.delay_min, self.delay_max)
+                delay = max(0.0, s.rng.gauss(self.delay_median, self.delay_std))
                 slept_paused += await self._pauseable_sleep(delay)
                 url = self._pick_link(s, links) or self._seed()
             except Exception as e:  # navigation/extraction failure -> keep walking
@@ -481,8 +479,8 @@ class TrafficEngine:
         return {
             "paused": self.paused,
             "seeds": self.seeds,
-            "delay_min_s": self.delay_min,
-            "delay_max_s": self.delay_max,
+            "delay_median_s": self.delay_median,
+            "delay_std_s": self.delay_std,
             "browser": "running" if (self.browser is not None and self.browser.is_connected()) else "stopped",
             "engine_uptime_s": round(uptime, 1),
             "engine_started": self.started_at.isoformat() if self.started_at else None,

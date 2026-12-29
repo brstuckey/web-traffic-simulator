@@ -34,8 +34,8 @@ class SeedsBody(BaseModel):
 
 
 class SpeedBody(BaseModel):
-    min_s: float = Field(ge=0, le=600)
-    max_s: float = Field(ge=0, le=600)
+    median_s: float = Field(ge=0, le=600)
+    std_s: float = Field(ge=0, le=600)
 
 
 @app.get("/api/status")
@@ -72,7 +72,7 @@ async def set_seeds(b: SeedsBody):
 
 @app.post("/api/speed")
 async def set_speed(b: SpeedBody):
-    await engine.set_speed(b.min_s, b.max_s)
+    await engine.set_speed(b.median_s, b.std_s)
     return engine.status()
 
 

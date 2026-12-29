@@ -111,8 +111,8 @@
     <button id="btn-apply" class="primary">Apply</button>
     <span style="width:1px; align-self:stretch; background:var(--border); margin:0 8px;"></span>
     <strong title="random pause after each page load">Speed</strong>
-    <label>min <input type="number" id="dmin" min="0" max="600" step="0.5" style="width:80px"> s</label>
-    <label>max <input type="number" id="dmax" min="0" max="600" step="0.5" style="width:80px"> s</label>
+    <label>median <input type="number" id="dmedian" min="0" max="600" step="0.5" style="width:80px"> s</label>
+    <label>std dev <input type="number" id="dstd" min="0" max="600" step="0.5" style="width:80px"> s</label>
     <button id="btn-speed" class="primary">Apply</button>
     <span class="grow"></span>
     <button id="btn-pause" class="warn">Pause all</button>
@@ -171,6 +171,7 @@ async function api(path, method, body) {
 let last = null;
 let seedsDirty = false;
 let targetDirty = false;
+let speedDirty = false;
 
 function render(d) {
   last = d;
@@ -193,9 +194,9 @@ function render(d) {
   if (!targetDirty && document.activeElement !== inp) inp.value = d.sessions.target;
   $("btn-pause").textContent = d.paused ? "Resume all" : "Pause all";
 
-  const dmin = $("dmin"), dmax = $("dmax");
-  if (document.activeElement !== dmin) dmin.value = d.delay_min_s;
-  if (document.activeElement !== dmax) dmax.value = d.delay_max_s;
+  const dmed = $("dmedian"), dstd = $("dstd");
+  if (!speedDirty && document.activeElement !== dmed) dmed.value = d.delay_median_s;
+  if (!speedDirty && document.activeElement !== dstd) dstd.value = d.delay_std_s;
   const seeds = $("seeds");
   if (!seedsDirty && document.activeElement !== seeds) seeds.value = (d.seeds || []).join("\n");
   $("seeds-count").textContent = (d.seeds || []).length;
@@ -298,13 +299,19 @@ $("btn-pause").onclick = async () => {
   try { render(await api(last && last.paused ? "/api/resume" : "/api/pause", "POST")); }
   catch (e) { /* ignore */ }
 };
+$("dmedian").addEventListener("input", () => { speedDirty = true; });
+$("dstd").addEventListener("input", () => { speedDirty = true; });
 $("btn-speed").onclick = async () => {
   try {
-    render(await api("/api/speed", "POST", {
-      min_s: parseFloat($("dmin").value) || 0,
-      max_s: parseFloat($("dmax").value) || 0,
-    }));
-  } catch (e) { /* ignore */ }
+    const d = await api("/api/speed", "POST", {
+      median_s: parseFloat($("dmedian").value) || 0,
+      std_s: parseFloat($("dstd").value) || 0,
+    });
+    speedDirty = false;
+    render(d);
+  } catch (e) {
+    speedDirty = true; // keep the typed values if the commit failed
+  }
 };
 $("seeds").addEventListener("input", () => { seedsDirty = true; });
 $("btn-seeds").onclick = async () => {

@@ -33,6 +33,7 @@
   a.dl:hover { background:#30363d; }
   textarea { width:100%; background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:8px; font-family:ui-monospace,SFMono-Regular,monospace; font-size:12px; }
   input[type=number] { width:90px; background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:8px 10px; font-size:14px; }
+  .load-grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
   table { width:100%; border-collapse:collapse; background:var(--panel); border:1px solid var(--border); }
   th,td { text-align:left; padding:8px 12px; border-bottom:1px solid var(--border); font-size:13px; }
   th { color:var(--muted); font-weight:600; text-transform:uppercase; font-size:11px; letter-spacing:.05em; }
@@ -56,6 +57,29 @@
   <span class="muted" id="uptime"></span>
 </header>
 <main>
+  <div class="card" style="margin-bottom:20px;">
+    <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:10px;">
+      <div class="label" style="flex:1">System load</div>
+      <span class="muted" id="chart-range" style="font-size:12px;"></span>
+      <span id="range-btns" style="display:flex; gap:6px;">
+        <button data-min="1">1m</button>
+        <button data-min="5" class="primary">5m</button>
+        <button data-min="30">30m</button>
+        <button data-min="60">60m</button>
+      </span>
+    </div>
+    <div class="load-grid">
+      <div>
+        <div class="sub" id="cpu-label">CPU</div>
+        <svg id="cpu-chart" viewBox="0 0 600 90" preserveAspectRatio="none" style="width:100%; height:90px; display:block; margin-top:6px;"></svg>
+      </div>
+      <div>
+        <div class="sub" id="mem-label">Memory</div>
+        <svg id="mem-chart" viewBox="0 0 600 90" preserveAspectRatio="none" style="width:100%; height:90px; display:block; margin-top:6px;"></svg>
+      </div>
+    </div>
+  </div>
+
   <div class="cards">
     <div class="card">
       <div class="label">Active sessions</div>
@@ -112,29 +136,6 @@
         <span class="muted" id="seeds-msg"></span>
       </div>
       <div class="sub">new sessions start on a random seed; running sessions pick changes up on their next re-seed</div>
-    </div>
-  </div>
-
-  <div class="cards">
-    <div class="card" style="grid-column:1/-1">
-      <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
-        <div class="label" style="flex:1">System load</div>
-        <span id="range-btns" style="display:flex; gap:6px;">
-          <button data-min="1">1m</button>
-          <button data-min="5" class="primary">5m</button>
-          <button data-min="30">30m</button>
-          <button data-min="60">60m</button>
-        </span>
-      </div>
-      <div class="sub" id="chart-range" style="text-align:right; margin-top:4px;"></div>
-      <div style="margin-top:8px;">
-        <div class="sub" id="cpu-label">CPU</div>
-        <svg id="cpu-chart" viewBox="0 0 600 140" preserveAspectRatio="none" style="width:100%; height:140px; display:block;"></svg>
-      </div>
-      <div style="margin-top:12px;">
-        <div class="sub" id="mem-label">Memory</div>
-        <svg id="mem-chart" viewBox="0 0 600 140" preserveAspectRatio="none" style="width:100%; height:140px; display:block;"></svg>
-      </div>
     </div>
   </div>
 
@@ -221,7 +222,7 @@ function render(d) {
 let chartWindow = 5;
 
 function chartSvg(svg, pts, get, maxV, color) {
-  const W = 600, H = 140, P = 4;
+  const W = 600, H = 90, P = 4;
   if (!pts || !pts.length || maxV <= 0) { svg.innerHTML = ""; return; }
   const t0 = pts[0].t, span = Math.max(pts[pts.length - 1].t - t0, 1);
   const xy = pts.map((p) => {

@@ -51,6 +51,8 @@ Open `http://<host>:8080/` for:
 - **Pages crawled** — total successful page loads.
 - **Traffic generated** — total MB/GB transferred and the rate (GB/hour).
 - **Pause all / Resume all** — in the header; freezes/resumes every session.
+- **Reset stats** — in the header; clears the cumulative counters (pages,
+  traffic) and restarts the duration clock; the visit log is kept.
 - **Speed** — the delay between clicks: median + standard deviation.
 - **Explore bias** — slider from staying on the current site (0) to
   exploring (100); applies to every session.
@@ -78,6 +80,7 @@ Interactive API docs (OpenAPI/Swagger) are served at `/docs`.
 | `/api/seeds` | GET / POST `{"seeds": [...]}` | read / replace the seed-site list |
 | `/api/speed` | POST `{"median_s": x, "std_s": y}` | adjust the delay distribution |
 | `/api/bias` | POST `{"bias": 0-100}` | set the stay-vs-explore bias |
+| `/api/reset-stats` | POST | zero the cumulative counters (pages, traffic, duration, per-session); visit log kept |
 | `/api/metrics` | GET `?window=1..60` | CPU/memory samples for the charts |
 | `/api/log` | GET | download `visits.log` (every page visited) |
 | `/api/network` | GET | detected interfaces + current web/egress config |

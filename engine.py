@@ -327,6 +327,22 @@ class TrafficEngine:
         """0 = always stay on the current site, 100 = always explore."""
         self.explore_bias = max(0.0, min(float(bias), 100.0))
 
+    async def reset_stats(self) -> None:
+        """Zero the cumulative counters and restart the uptime clock.
+
+        Per-session counters reset too. The visit log is deliberately
+        left alone — this resets the statistics, not the history.
+        """
+        async with self._lock:
+            self.total_pages = 0
+            self.total_bytes = 0
+            self.monotonic_start = time.monotonic()
+            self.started_at = datetime.now(timezone.utc)
+            for s in self.sessions.values():
+                s.pages = 0
+                s.bytes = 0
+                s.elapsed_s = 0.0
+
     # ---- the random walk ----------------------------------------------------
     async def _session_loop(self, s: Session) -> None:
         """Run the session's walk. If anything unexpected kills the walk,

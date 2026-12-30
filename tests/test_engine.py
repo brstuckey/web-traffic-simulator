@@ -73,6 +73,24 @@ def test_set_explore_bias_clamping():
     assert eng.explore_bias == 100.0
 
 
+def test_reset_stats():
+    eng = engine.TrafficEngine()
+    s = engine.Session()
+    eng.sessions[s.id] = s
+    eng.total_pages = 42
+    eng.total_bytes = 5 * 1024 * 1024
+    eng.monotonic_start = 1.0
+    eng.started_at = None
+    s.pages = 7
+    s.bytes = 1024
+    s.elapsed_s = 99.0
+    _run(eng.reset_stats())
+    assert eng.status()["totals"] == {"pages": 0, "bytes": 0, "mb": 0.0}
+    assert (s.pages, s.bytes, s.elapsed_s) == (0, 0, 0.0)
+    assert eng.started_at is not None
+    assert eng.status()["engine_uptime_s"] < 5  # the clock restarted
+
+
 def test_pick_link_bias():
     eng = engine.TrafficEngine()
     s = engine.Session()

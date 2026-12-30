@@ -61,6 +61,7 @@
   <span id="badge" class="badge paused">loading…</span>
   <span class="muted" id="uptime"></span>
   <span style="flex:1"></span>
+  <button id="btn-reset" title="clear the pages, traffic and duration counters (visit log is kept)">Reset stats</button>
   <button id="btn-pause" class="warn">Pause all</button>
 </header>
 <main>
@@ -348,6 +349,11 @@ $("btn-down").onclick = () => bumpTarget(-1);
 $("target").addEventListener("input", queueTargetApply);
 $("btn-pause").onclick = async () => {
   try { render(await api(last && last.paused ? "/api/resume" : "/api/pause", "POST")); }
+  catch (e) { /* ignore */ }
+};
+$("btn-reset").onclick = async () => {
+  if (!confirm("Clear all statistics?\n\n(pages, traffic, duration and per-session counters reset — the visit log is kept)")) return;
+  try { render(await api("/api/reset-stats", "POST")); }
   catch (e) { /* ignore */ }
 };
 // speed applies in realtime: debounce typing, then commit

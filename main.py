@@ -162,6 +162,12 @@ async def set_bias(b: BiasBody):
     return engine.status()
 
 
+@app.post("/api/reset-stats")
+async def reset_stats():
+    await engine.reset_stats()
+    return engine.status()
+
+
 def _network_status() -> dict:
     """Current network config + detected interfaces + proxy liveness."""
     state = network.load_state()

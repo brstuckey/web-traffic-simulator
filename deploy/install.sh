@@ -216,6 +216,9 @@ fi
 # ---- 6. runtime dirs ------------------------------------------------------
 log "preparing /var/lib/trafficsim (network config lives here)"
 run install -d -m 0750 -o "$SERVICE_USER" -g "$SERVICE_GROUP" /var/lib/trafficsim
+# On an adopted machine the dir (and files in it) may still be owned by the
+# old user — hand the whole thing to the service user.
+run chown -R "$SERVICE_USER:$SERVICE_GROUP" /var/lib/trafficsim
 
 # ---- 7. systemd units -----------------------------------------------------
 log "installing systemd units"

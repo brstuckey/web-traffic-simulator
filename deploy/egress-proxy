@@ -1,0 +1,253 @@
+#!/usr/bin/env python3
+# Web Traffic Simulator
+# Copyright (C) 2026 Brian R. Stuckey
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, version 3 of the License.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+"""egress-proxy — root forward proxy that pins crawler traffic to a NIC.
+
+Runs as a root systemd service (SO_BINDTODEVICE needs root). Listens on
+127.0.0.1:18080 and speaks enough HTTP/1.1 to forward Chromium's traffic:
+
+  * CONNECT host:port  — HTTPS tunneling (the common case)
+  * GET http://...     — plain absolute-URI forwarding
+
+Every upstream socket is bound to the interface named in
+/var/lib/trafficsim/network.json ("egress") via SO_BINDTODEVICE, so traffic
+leaves that NIC deterministically. An empty "egress" means direct (no bind).
+
+The config is re-read at most once per second, so changing the egress NIC in
+the UI takes effect on the next connection without restarting this service.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import socket
+import time
+from pathlib import Path
+
+CONFIG_PATH = Path("/var/lib/trafficsim/network.json")
+LISTEN_HOST = "127.0.0.1"
+LISTEN_PORT = 18080
+
+# Hop-by-hop headers that must not be forwarded.
+HOP_BY_HOP = {
+    "connection", "keep-alive", "proxy-connection", "proxy-authenticate",
+    "proxy-authorization", "te", "trailer", "trailers", "transfer-encoding",
+    "upgrade",
+}
+
+_egress_cache: list = [0.0, ""]
+
+
+def current_egress() -> str:
+    """Return the egress NIC name ('' = direct), cached for ~1s."""
+    now = time.monotonic()
+    if now - _egress_cache[0] < 1.0:
+        return str(_egress_cache[1])
+    nic = ""
+    try:
+        data = json.loads(CONFIG_PATH.read_text())
+        nic = str(data.get("egress", "") or "")
+    except Exception:
+        nic = ""
+    _egress_cache[0] = now
+    _egress_cache[1] = nic
+    return nic
+
+
+async def open_upstream(host: str, port: int):
+    """Connect to host:port, bound to the egress NIC when one is set."""
+    nic = current_egress()
+    loop = asyncio.get_running_loop()
+    infos = await loop.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    if not infos:
+        raise OSError(f"cannot resolve {host}")
+    family, socktype, proto, _canon, sockaddr = infos[0]
+    sock = socket.socket(family, socktype, proto)
+    sock.setblocking(False)
+    if nic:
+        # SO_BINDTODEVICE forces egress through this interface.
+        try:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, (nic + "\0").encode())
+        except OSError:
+            sock.close()
+            raise OSError(f"cannot bind to interface {nic!r}")
+    try:
+        await loop.sock_connect(sock, sockaddr)
+    except OSError:
+        sock.close()
+        raise
+    return await asyncio.open_connection(sock=sock)
+
+
+async def pump(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+    try:
+        while True:
+            data = await reader.read(65536)
+            if not data:
+                break
+            writer.write(data)
+            await writer.drain()
+    except (ConnectionError, asyncio.IncompleteReadError):
+        pass
+    finally:
+        try:
+            writer.close()
+        except Exception:
+            pass
+
+
+async def handle_connect(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, target: str) -> None:
+    # Request line already read: "CONNECT host:port HTTP/1.1"
+    try:
+        _method, hostport, _version = target.split()
+        host, port = hostport.rsplit(":", 1)
+        port = int(port)
+    except ValueError:
+        writer.close()
+        return
+    try:
+        up_r, up_w = await open_upstream(host, port)
+    except OSError:
+        writer.write(b"HTTP/1.1 502 Bad Gateway\r\n\r\n")
+        await writer.drain()
+        writer.close()
+        return
+    # Consume the rest of the client's CONNECT headers, then confirm.
+    await reader.readline()  # first header line (may be Proxy-Connection)
+    while True:
+        line = await reader.readline()
+        if not line or line in (b"\r\n", b"\n"):
+            break
+    writer.write(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+    await writer.drain()
+    await asyncio.gather(pump(reader, up_w), pump(up_r, writer))
+
+
+async def handle_absolute(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, target: str) -> None:
+    # Request line already read: "METHOD http://host/path HTTP/1.1"
+    try:
+        method, uri, version = target.split()
+        rest = uri.split("://", 1)[1]
+        host, _, path = rest.partition("/")
+        path = "/" + path
+        if "@" in host:  # strip any userinfo
+            host = host.split("@")[-1]
+        if ":" in host:
+            host, _, port_s = host.partition(":")
+            port = int(port_s)
+        else:
+            port = 443 if method == "CONNECT" else 80
+    except ValueError:
+        writer.close()
+        return
+
+    # Read the client's headers.
+    headers: list[bytes] = []
+    host_header = f"Host: {host}\r\n".encode()
+    while True:
+        line = await reader.readline()
+        if not line or line in (b"\r\n", b"\n"):
+            break
+        name = line.split(b":", 1)[0].decode().lower().strip()
+        if name in HOP_BY_HOP:
+            continue
+        headers.append(line)
+    headers.append(host_header)
+
+    # If there is a body, read it (Content-Length only; good enough here).
+    body = b""
+    for h in headers:
+        if h.lower().startswith(b"content-length:"):
+            try:
+                length = int(h.split(b":", 1)[1].strip())
+                body = await reader.readexactly(length)
+            except (ValueError, asyncio.IncompleteReadError):
+                pass
+            break
+
+    try:
+        up_r, up_w = await open_upstream(host, port)
+    except OSError:
+        writer.write(b"HTTP/1.1 502 Bad Gateway\r\n\r\n")
+        await writer.drain()
+        writer.close()
+        return
+
+    request_line = f"{method} {path} {version}\r\n".encode()
+    up_w.write(request_line + b"".join(headers) + b"\r\n" + body)
+    await up_w.drain()
+
+    # Stream the response back verbatim, then close.
+    try:
+        while True:
+            data = await up_r.read(65536)
+            if not data:
+                break
+            writer.write(data)
+            await writer.drain()
+    except (ConnectionError, asyncio.IncompleteReadError):
+        pass
+    finally:
+        try:
+            up_w.close()
+            writer.close()
+        except Exception:
+            pass
+
+
+async def handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+    try:
+        line = await reader.readline()
+        if not line:
+            writer.close()
+            return
+        target = line.decode("latin-1").strip()
+        method = target.split()[0] if target else ""
+        if method == "CONNECT":
+            await handle_connect(reader, writer, target)
+        elif method and "://" in target:
+            await handle_absolute(reader, writer, target)
+        else:
+            writer.write(b"HTTP/1.1 400 Bad Request\r\n\r\n")
+            await writer.drain()
+            writer.close()
+    except (ConnectionError, asyncio.IncompleteReadError):
+        try:
+            writer.close()
+        except Exception:
+            pass
+    except Exception:
+        import traceback
+        traceback.print_exc()
+        try:
+            writer.close()
+        except Exception:
+            pass
+
+
+async def main() -> None:
+    server = await asyncio.start_server(handle_client, LISTEN_HOST, LISTEN_PORT)
+    addrs = ", ".join(str(s.getsockname()) for s in server.sockets)
+    print(f"egress-proxy listening on {addrs}", flush=True)
+    async with server:
+        await server.serve_forever()
+
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        pass

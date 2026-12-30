@@ -17,15 +17,17 @@
 from __future__ import annotations
 
 import re
+import socket
 import subprocess
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
+import network
 from engine import LOG_PATH, TrafficEngine
 
 engine = TrafficEngine()
@@ -103,6 +105,14 @@ class BiasBody(BaseModel):
     bias: float = Field(ge=0, le=100)
 
 
+class WebNetworksBody(BaseModel):
+    web: list[str] = Field(max_length=50)
+
+
+class EgressBody(BaseModel):
+    egress: str = Field(max_length=50)
+
+
 @app.get("/api/status")
 async def get_status():
     return {**engine.status(), "version": get_version()}
@@ -150,6 +160,57 @@ async def set_speed(b: SpeedBody):
 async def set_bias(b: BiasBody):
     await engine.set_explore_bias(b.bias)
     return engine.status()
+
+
+def _network_status() -> dict:
+    """Current network config + detected interfaces + proxy liveness."""
+    state = network.load_state()
+    proxy_running = False
+    try:
+        with socket.create_connection(("127.0.0.1", 18080), timeout=1):
+            proxy_running = True
+    except Exception:
+        proxy_running = False
+    return {
+        "interfaces": network.detect_interfaces(),
+        "web": state.web,
+        "egress": state.egress,
+        "proxy_running": proxy_running,
+    }
+
+
+@app.get("/api/network")
+async def get_network():
+    return _network_status()
+
+
+@app.post("/api/network/web")
+async def set_web_networks(b: WebNetworksBody, request: Request):
+    valid = {i["name"] for i in network.detect_interfaces()}
+    web = [w for w in b.web if w in valid]
+    if not web:
+        return JSONResponse({"error": "need at least one valid network"}, status_code=400)
+    state = network.load_state()
+    state.web = web
+    network.save_state(state)
+    # Always allow the caller's IP so they can't lock themselves out.
+    admin_ip = request.client.host if request.client else ""
+    ok, msg = network.apply_web_firewall(admin_ip)
+    return {**_network_status(), "firewall_ok": ok, "firewall": msg}
+
+
+@app.post("/api/network/egress")
+async def set_egress(b: EgressBody):
+    valid = {i["name"] for i in network.detect_interfaces()}
+    egress = b.egress.strip()
+    if egress and egress not in valid:
+        return JSONResponse({"error": f"unknown interface: {egress}"}, status_code=400)
+    state = network.load_state()
+    state.egress = egress
+    network.save_state(state)
+    # Relaunch the browser so --proxy-server matches the new egress setting.
+    await engine.reload_browser()
+    return {**_network_status(), "reloaded": True}
 
 
 @app.get("/api/metrics")

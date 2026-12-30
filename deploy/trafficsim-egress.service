@@ -1,0 +1,13 @@
+[Unit]
+Description=Web Traffic Simulator egress proxy
+After=network.target
+
+[Service]
+Type=simple
+# Runs as root: SO_BINDTODEVICE (pinning egress to a NIC) requires it.
+ExecStart=/usr/libexec/trafficsim/egress-proxy
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

@@ -35,6 +35,9 @@
   a.dl:hover { background:#30363d; }
   textarea { width:100%; background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:8px; font-family:ui-monospace,SFMono-Regular,monospace; font-size:12px; }
   input[type=number] { width:90px; background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:8px 10px; font-size:14px; }
+  select.net { width:100%; background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:8px 10px; font-size:14px; }
+  .net-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:24px; margin-top:12px; }
+  .net-grid label { display:block; margin-bottom:6px; font-size:13px; cursor:pointer; }
   .load-grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
   table { width:100%; border-collapse:collapse; background:var(--panel); border:1px solid var(--border); }
   th,td { text-align:left; padding:8px 12px; border-bottom:1px solid var(--border); font-size:13px; }
@@ -134,6 +137,29 @@
         <div class="sub">new sessions start on a random seed; running sessions pick changes up on their next re-seed</div>
       </details>
     </div>
+  </div>
+
+  <div class="card" style="margin-bottom:20px;">
+    <details id="net-details">
+      <summary class="label" style="cursor:pointer; user-select:none;">Network</summary>
+      <div class="net-grid">
+        <div>
+          <div class="sub" style="margin-bottom:8px;">Web interface — networks that can reach this panel</div>
+          <div id="web-networks"><span class="muted">Loading…</span></div>
+          <div style="margin-top:8px; display:flex; gap:10px; align-items:center;">
+            <button id="btn-web-save" class="primary">Save</button>
+            <span class="muted" id="web-msg"></span>
+          </div>
+          <div class="sub" style="margin-top:8px;">At least one network is required. Your current connection is always allowed so you can't lock yourself out.</div>
+        </div>
+        <div>
+          <div class="sub" style="margin-bottom:8px;">Traffic egress — network the crawlers leave from</div>
+          <select id="egress-select" class="net"><option>…</option></select>
+          <div class="muted" id="egress-msg" style="margin-top:8px; font-size:12px;"></div>
+          <div class="sub" style="margin-top:8px;">Pins all crawler traffic to the chosen NIC via a local proxy. "Direct" uses normal routing.</div>
+        </div>
+      </div>
+    </details>
   </div>
 
   <table>
@@ -377,8 +403,82 @@ async function loadSeeds() {
   } catch (e) { /* service restarting */ }
 }
 
+// ---- network section (collapsible; collapsed by default) ----
+async function loadNetwork() {
+  try {
+    const d = await api("/api/network");
+    renderWebNetworks(d);
+    renderEgress(d);
+  } catch (e) { /* service restarting */ }
+}
+
+// Refresh the config each time the section is expanded.
+$("net-details").addEventListener("toggle", () => {
+  if ($("net-details").open) loadNetwork();
+});
+
+function renderWebNetworks(d) {
+  const el = $("web-networks");
+  el.innerHTML = "";
+  for (const iface of d.interfaces || []) {
+    const label = document.createElement("label");
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.value = iface.name;
+    cb.checked = (d.web || []).includes(iface.name);
+    cb.style.marginRight = "6px";
+    label.appendChild(cb);
+    label.appendChild(document.createTextNode(iface.label + " (" + iface.name + " · " + iface.ip + ")"));
+    el.appendChild(label);
+  }
+}
+
+function renderEgress(d) {
+  const sel = $("egress-select");
+  sel.innerHTML = "";
+  const optDirect = document.createElement("option");
+  optDirect.value = "";
+  optDirect.textContent = "Direct (normal routing)";
+  sel.appendChild(optDirect);
+  for (const iface of d.interfaces || []) {
+    const opt = document.createElement("option");
+    opt.value = iface.name;
+    opt.textContent = iface.label + " (" + iface.name + " · " + iface.ip + ")";
+    sel.appendChild(opt);
+  }
+  sel.value = d.egress || "";
+}
+
+$("btn-web-save").onclick = async () => {
+  const checked = Array.from(document.querySelectorAll("#web-networks input:checked")).map((cb) => cb.value);
+  if (!checked.length) { $("web-msg").textContent = "⚠ pick at least one network"; return; }
+  $("btn-web-save").disabled = true;
+  try {
+    const d = await api("/api/network/web", "POST", { web: checked });
+    $("web-msg").textContent = d.firewall_ok ? "✓ " + d.firewall : "⚠ " + d.firewall;
+    renderWebNetworks(d);
+    renderEgress(d);
+  } catch (e) {
+    $("web-msg").textContent = "⚠ " + (e.message || e);
+  } finally { $("btn-web-save").disabled = false; }
+};
+
+$("egress-select").onchange = async () => {
+  const val = $("egress-select").value;
+  $("egress-msg").textContent = "applying…";
+  try {
+    const d = await api("/api/network/egress", "POST", { egress: val });
+    $("egress-msg").textContent = "✓ egress = " + (val || "direct");
+    renderWebNetworks(d);
+    renderEgress(d);
+  } catch (e) {
+    $("egress-msg").textContent = "⚠ " + (e.message || e);
+  }
+};
+
 refresh();
 loadSeeds();
+loadNetwork();
 setInterval(refresh, 2000);
 </script>
 </body>

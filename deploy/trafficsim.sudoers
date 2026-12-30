@@ -1,0 +1,4 @@
+# Allow the Web Traffic Simulator service to apply the port-8080 firewall
+# rules without a password. Replace "trafficsim" with the user the service
+# runs as (see the User= line in deploy/trafficsim.service).
+trafficsim ALL=(root) NOPASSWD: /usr/libexec/trafficsim/netfirewall

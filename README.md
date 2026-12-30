@@ -4,6 +4,8 @@ Simulates real HTTP/HTTPS browsing traffic with headless Chromium
 (Playwright), plus a small web control panel to scale, monitor, and
 pause/resume the simulation.
 
+![Web Traffic Simulator control panel](screenshot.png)
+
 ## Acceptable use
 
 This tool generates **real HTTP/HTTPS traffic to real public websites**.

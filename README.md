@@ -4,6 +4,27 @@ Simulates real HTTP/HTTPS browsing traffic with headless Chromium
 (Playwright), plus a small web control panel to scale, monitor, and
 pause/resume the simulation.
 
+## Acceptable use
+
+This tool generates **real HTTP/HTTPS traffic to real public websites**.
+It is intended for legitimate purposes such as:
+
+- Simulating realistic browsing traffic for load and performance testing
+  of infrastructure you own or have permission to test.
+- Benchmarking proxies, caches, CDNs, and analytics pipelines.
+- Research and education about web traffic patterns.
+
+It is **not** intended for, and you must not use it to:
+
+- Conduct click fraud, ad fraud, or artificially inflate site metrics.
+- Launch DDoS or otherwise disrupt websites or services.
+- Impersonate users, bypass access controls, or violate any site's terms
+  of service.
+
+You are responsible for how you use this software and for ensuring your
+use complies with the terms of service and laws applicable to the sites
+you contact. The authors provide this software without any warranty.
+
 ## How it works
 
 - A single headless Chromium instance hosts one **browser context per

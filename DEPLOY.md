@@ -11,8 +11,8 @@ time to upgrade an existing install.
   Chromium system libraries yourself.
 - **root / sudo** on the server.
 - **~1 GB free disk** (app + venv + headless Chromium) and internet access.
-- A copy of the repo on the server. The GitHub repo is **private**, so clone
-  it with your credentials, or copy the tree over (scp/rsync) — the installer
+- A copy of the repo on the server. If the repo is private, or the server
+  has no GitHub access, copy the tree over (scp/rsync) — the installer
   copies from the local checkout, so the server itself never needs GitHub
   access.
 

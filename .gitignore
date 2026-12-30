@@ -1,5 +1,7 @@
 venv/
 __pycache__/
 *.pyc
+.pytest_cache/
+ms-playwright/
 visits.log
 network.json

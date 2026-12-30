@@ -203,9 +203,7 @@ function render(d) {
   const bias = $("bias");
   if (document.activeElement !== bias) bias.value = d.explore_bias;
   $("bias-label").textContent = Math.round(parseFloat(bias.value)) + " · " + biasWord(parseFloat(bias.value));
-  const seeds = $("seeds");
-  if (!seedsDirty && document.activeElement !== seeds) seeds.value = (d.seeds || []).join("\n");
-  $("seeds-count").textContent = (d.seeds || []).length;
+  $("seeds-count").textContent = d.seeds_count;
 
   const rows = list;
   $("rows").innerHTML = rows.length
@@ -224,7 +222,10 @@ function render(d) {
 
   const ver = d.version;
   $("version").innerHTML = ver && ver.commit
-    ? 'deployed <a href="https://github.com/brstuckey/web-traffic-simulator/commit/' + esc(ver.commit) + '" style="color:var(--muted)">' + esc(ver.commit) + "</a> · " + (ver.committed ? new Date(ver.committed).toLocaleString() : "")
+    ? "deployed " + (ver.repo
+        ? '<a href="' + esc(ver.repo + "/commit/" + ver.commit) + '" style="color:var(--muted)">' + esc(ver.commit) + "</a>"
+        : esc(ver.commit))
+      + " · " + (ver.committed ? new Date(ver.committed).toLocaleString() : "")
     : "";
 }
 
@@ -357,13 +358,25 @@ $("btn-seeds").onclick = async () => {
     const d = await api("/api/seeds", "POST", { seeds: lines });
     seedsDirty = false;
     render(d);
-    $("seeds-msg").textContent = "saved " + d.seeds.length + " seed sites";
+    $("seeds-msg").textContent = "saved " + d.seeds_count + " seed sites";
+    loadSeeds();
   } catch (e) {
     $("seeds-msg").textContent = "\u26a0 " + (e.message || e);
   } finally { $("btn-seeds").disabled = false; }
 };
 
+async function loadSeeds() {
+  try {
+    const d = await api("/api/seeds");
+    const el = $("seeds");
+    if (!seedsDirty && document.activeElement !== el) {
+      el.value = (d.seeds || []).join("\n");
+    }
+  } catch (e) { /* service restarting */ }
+}
+
 refresh();
+loadSeeds();
 setInterval(refresh, 2000);
 </script>
 </body>

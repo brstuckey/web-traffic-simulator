@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 import time
 from contextlib import asynccontextmanager
@@ -17,6 +18,23 @@ engine = TrafficEngine()
 BASE = Path(__file__).resolve().parent
 
 
+def _repo_url() -> str | None:
+    """Public URL of the origin remote, if it's a GitHub repo."""
+    try:
+        out = subprocess.run(
+            ["git", "-C", str(BASE), "remote", "get-url", "origin"],
+            capture_output=True, text=True, timeout=5,
+        ).stdout.strip()
+    except Exception:
+        return None
+    m = re.match(r"git@github\.com:(.+?)(?:\.git)?$", out)
+    if m:
+        return "https://github.com/" + m.group(1)
+    if out.startswith("https://github.com/"):
+        return out.rstrip("/")
+    return None
+
+
 def _git_version() -> dict:
     """Deployed commit info from the app's git repo (best-effort)."""
     try:
@@ -25,9 +43,9 @@ def _git_version() -> dict:
             capture_output=True, text=True, timeout=5,
         ).stdout.strip()
         h, when = out.split("\x1f")
-        return {"commit": h, "committed": when}
+        return {"commit": h, "committed": when, "repo": _repo_url()}
     except Exception:
-        return {"commit": None, "committed": None}
+        return {"commit": None, "committed": None, "repo": None}
 
 
 VERSION = _git_version()
@@ -59,7 +77,7 @@ class SessionTarget(BaseModel):
 
 
 class SeedsBody(BaseModel):
-    seeds: list[str]
+    seeds: list[str] = Field(max_length=5000)
 
 
 class SpeedBody(BaseModel):
@@ -103,6 +121,11 @@ async def set_seeds(b: SeedsBody):
     return engine.status()
 
 
+@app.get("/api/seeds")
+async def get_seeds():
+    return {"seeds": engine.seeds}
+
+
 @app.post("/api/speed")
 async def set_speed(b: SpeedBody):
     await engine.set_speed(b.median_s, b.std_s)
@@ -124,9 +147,15 @@ async def get_metrics(window: int = 5):
 async def get_log():
     if not LOG_PATH.exists():
         return PlainTextResponse("(no visits logged yet)")
-    return FileResponse(LOG_PATH, media_type="text/plain", filename="visits.log")
+    return FileResponse(
+        LOG_PATH, media_type="text/plain", filename="visits.log",
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @app.get("/")
 async def index():
-    return FileResponse(BASE / "static" / "index.html")
+    return FileResponse(
+        BASE / "static" / "index.html",
+        headers={"Cache-Control": "no-store"},
+    )

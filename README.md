@@ -9,11 +9,14 @@ pause/resume the simulation.
 - A single headless Chromium instance hosts one **browser context per
   session** (isolated cookies/storage), so dozens of sessions share one
   browser process.
-- Each session performs a **random walk**: it loads a seed site
-  (NY Times, Wikipedia, CNN, ESPN, BBC, …), extracts all links, clicks a
-  random one (70% chance of staying on the same site, preferring
-  not-yet-visited pages), waits a random **3–15 s**, and repeats until
-  stopped or paused.
+- Each session performs a **random walk**: it loads a seed site from the
+  configurable seed list (`seeds.txt` — 999 of the most-visited websites
+  by default), extracts all links, and clicks a random one, preferring
+  not-yet-visited pages. The **explore bias** controls how often the walk
+  stays on the current site (0) versus jumps to any linked site (100).
+- After each page finishes loading, the session waits a random delay drawn
+  from a **normal distribution** (median + standard deviation, default
+  9 s ± 4 s, clamped at 0), then clicks again — until stopped or paused.
 - Traffic is measured at the wire level via the Chrome DevTools Protocol
   (`Network.loadingFinished` → `encodedDataLength`), so images, scripts,
   and other subresources all count toward the MB totals.
@@ -22,17 +25,23 @@ pause/resume the simulation.
 
 Open `http://<host>:8080/` for:
 
-- **Sessions** — set the number of active simulation sessions (−/+/Apply).
+- **Sessions** — set the number of active simulation sessions (−/+/type;
+  changes apply in realtime).
 - **Pages crawled** — total successful page loads.
-- **Traffic generated** — total MB/GB transferred and over what duration.
-- **Pause all / Resume all** — freezes/resumes every session.
-- **Speed** — the delay between clicks: median + standard deviation
-  (normal distribution, clamped at 0).
+- **Traffic generated** — total MB/GB transferred and the rate (GB/hour).
+- **Pause all / Resume all** — in the header; freezes/resumes every session.
+- **Speed** — the delay between clicks: median + standard deviation.
 - **Explore bias** — slider from staying on the current site (0) to
   exploring (100); applies to every session.
-- **Seed sites** — edit the list of sites new walks start on.
+- **Seed sites** — collapsible editor for the list of sites new walks
+  start on (runtime edits; `seeds.txt` is the persistent default).
+- **System load** — CPU and memory charts with 1/5/30/60-minute windows.
 - **Visit log** — download a txt file of every page visited.
-- Per-session table: state, current URL, pages, traffic, elapsed, last error.
+- Per-session table: state, current URL (clickable), pages, traffic,
+  elapsed, last error.
+- The footer shows the deployed commit and its date/time.
+
+Interactive API docs (OpenAPI/Swagger) are served at `/docs`.
 
 ## API
 
@@ -42,9 +51,10 @@ Open `http://<host>:8080/` for:
 | `/api/sessions` | POST `{"sessions": N}` | set target session count (0–200) |
 | `/api/pause` | POST | pause all sessions |
 | `/api/resume` | POST | resume all sessions |
-| `/api/seeds` | POST `{"seeds": [...]}` | replace the seed-site list |
+| `/api/seeds` | GET / POST `{"seeds": [...]}` | read / replace the seed-site list |
 | `/api/speed` | POST `{"median_s": x, "std_s": y}` | adjust the delay distribution |
 | `/api/bias` | POST `{"bias": 0-100}` | set the stay-vs-explore bias |
+| `/api/metrics` | GET `?window=1..60` | CPU/memory samples for the charts |
 | `/api/log` | GET | download `visits.log` (every page visited) |
 
 ## Install / run
@@ -57,7 +67,8 @@ sudo venv/bin/playwright install-deps chromium   # system libraries
 venv/bin/uvicorn main:app --host 0.0.0.0 --port 8080
 ```
 
-A systemd unit lives in `deploy/trafficsim.service`.
+A systemd unit template lives in `deploy/trafficsim.service` — adjust the
+user and paths to your install location.
 
 ## Sizing notes
 
@@ -65,8 +76,23 @@ A systemd unit lives in `deploy/trafficsim.service`.
   roughly 100–300 MB of RAM per active session depending on the sites.
 - A 2 vCPU / 4 GB VM is comfortable up to ~10–15 sessions; for dozens,
   give the VM more RAM/vCPUs.
-- Seed sites live in `seeds.txt` (one URL per line) — edit the file and
-  restart the service; the web UI can also change them at runtime.
+
+## Development
+
+Smoke tests stub the browser stack, so no Chromium is needed:
+
+```bash
+venv/bin/pip install -r requirements-dev.txt
+venv/bin/pytest tests/
+```
+
+## Seed list attribution
+
+The default `seeds.txt` is derived from ["List of top 1000
+websites"](https://gist.github.com/bejaneps/ba8d8eed85b0c289a05c750b3d825f61)
+by **bejaneps** (rankings compiled from webseotrends.com). It is
+redistributed here, as-is, for traffic-simulation purposes. Edit or
+replace `seeds.txt` freely.
 
 ## Notes
 

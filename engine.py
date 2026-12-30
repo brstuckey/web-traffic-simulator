@@ -1,7 +1,10 @@
 """Web traffic simulation engine.
 
 Random-walk browsing with headless Chromium (Playwright):
-  seed site -> click a random link -> wait 3-15 s -> repeat until stopped.
+  seed site -> click a random link -> wait a random delay -> repeat
+  until stopped. The delay is drawn from a normal distribution
+  (median + std dev), and the explore bias controls how often the
+  walk stays on the current site vs. jumps to any linked site.
 
 Sessions are isolated browser contexts inside a single Chromium instance,
 so dozens can run concurrently. Per-session metrics: pages crawled and
@@ -58,10 +61,9 @@ DEFAULT_DELAY_STD = 4.0
 # Append-only log of every page visited (downloadable via /api/log).
 LOG_PATH = Path(__file__).resolve().parent / "visits.log"
 
-USER_AGENT = (
-    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36"
-)
+# Fallback Chrome major for the user agent; the real one is derived from
+# the bundled browser at runtime.
+DEFAULT_CHROME_MAJOR = "142"
 
 # Never navigate directly to these (binary/doc/media links).
 SKIP_EXTENSIONS = (
@@ -124,6 +126,7 @@ class TrafficEngine:
         self.explore_bias = 30.0  # 0 = stay on current site, 100 = explore
         self.playwright = None
         self.browser = None
+        self._ua: str | None = None
         self.sessions: dict[int, Session] = {}
         self.total_pages = 0
         self.total_bytes = 0
@@ -161,6 +164,10 @@ class TrafficEngine:
         self._stop.set()
         if self._metrics_task is not None and not self._metrics_task.done():
             self._metrics_task.cancel()
+            try:
+                await self._metrics_task
+            except (asyncio.CancelledError, Exception):
+                pass
         async with self._lock:
             for s in list(self.sessions.values()):
                 await self._teardown(s)
@@ -176,6 +183,21 @@ class TrafficEngine:
                     pass
         self.browser = None
         self.playwright = None
+
+    def _user_agent(self) -> str:
+        """Desktop Chrome UA; the Chrome major is derived from the
+        bundled browser so it doesn't go stale."""
+        if self._ua is None:
+            major = DEFAULT_CHROME_MAJOR
+            try:
+                major = str(self.browser.version).split(".")[0] or major
+            except Exception:
+                pass
+            self._ua = (
+                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+                f"(KHTML, like Gecko) Chrome/{major}.0.0.0 Safari/537.36"
+            )
+        return self._ua
 
     # ---- session management ----------------------------------------------
     async def set_target(self, n: int) -> None:
@@ -320,7 +342,7 @@ class TrafficEngine:
                 await self.ensure_browser()
                 if s.context is None or s.context.is_closed():
                     s.context = await self.browser.new_context(
-                        user_agent=USER_AGENT,
+                        user_agent=self._user_agent(),
                         viewport={"width": 1366, "height": 850},
                         locale="en-US",
                     )
@@ -426,7 +448,7 @@ class TrafficEngine:
             if h.startswith(("http://", "https://"))
             and not urlparse(h).path.lower().endswith(SKIP_EXTENSIONS)
         ]
-        return random.choice(cands) if cands else None
+        return s.rng.choice(cands) if cands else None
 
     def _pick_link(self, s: Session, links: list[str]) -> str | None:
         if not links:
@@ -459,13 +481,16 @@ class TrafficEngine:
 
     async def _metrics_loop(self) -> None:
         while True:
-            cpu = psutil.cpu_percent(interval=None)
-            mem = psutil.virtual_memory()
-            self.samples.append({
-                "t": time.time(),
-                "cpu": round(cpu, 1),
-                "mem": round(mem.used / 1048576, 1),
-            })
+            try:
+                cpu = psutil.cpu_percent(interval=None)
+                mem = psutil.virtual_memory()
+                self.samples.append({
+                    "t": time.time(),
+                    "cpu": round(cpu, 1),
+                    "mem": round(mem.used / 1048576, 1),
+                })
+            except Exception:
+                pass  # a transient psutil error shouldn't kill the charts
             await asyncio.sleep(2)
 
     def metrics(self, window_min: int) -> dict:
@@ -484,7 +509,7 @@ class TrafficEngine:
         uptime = (time.monotonic() - self.monotonic_start) if self.monotonic_start else 0.0
         return {
             "paused": self.paused,
-            "seeds": self.seeds,
+            "seeds_count": len(self.seeds),
             "delay_median_s": self.delay_median,
             "delay_std_s": self.delay_std,
             "explore_bias": self.explore_bias,

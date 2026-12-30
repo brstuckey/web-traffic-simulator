@@ -86,6 +86,12 @@ Interactive API docs (OpenAPI/Swagger) are served at `/docs`.
 
 ## Install / run
 
+**Fresh Linux server (recommended):** `sudo ./deploy/install.sh` — a
+one-command, idempotent installer. See [DEPLOY.md](DEPLOY.md) for the full
+guide (options, upgrading, uninstalling, troubleshooting).
+
+**Manual:**
+
 ```bash
 python3 -m venv venv
 venv/bin/pip install -r requirements.txt
@@ -95,7 +101,7 @@ venv/bin/uvicorn main:app --host 0.0.0.0 --port 8080
 ```
 
 A systemd unit template lives in `deploy/trafficsim.service` — adjust the
-user and paths to your install location.
+user and paths to your install location (the installer does this for you).
 
 ## Network
 
@@ -117,6 +123,7 @@ Deployment files live in `deploy/`:
 
 | File | Purpose |
 |---|---|
+| `install.sh` | one-command installer/upgrader for a fresh server (see [DEPLOY.md](DEPLOY.md)) |
 | `trafficsim.service` | the control panel / engine |
 | `trafficsim-egress.service` | the root egress proxy |
 | `egress-proxy` | the egress proxy script |

@@ -118,9 +118,11 @@ fi
 
 # Where the code comes from when --repo isn't given: the checkout this
 # script lives in (works for private repos and offline installs).
+# safe.directory lets root read a checkout owned by another user — the
+# normal case when installing with sudo from a user's clone.
 SRC=""
 if [[ -z "$REPO_URL" ]]; then
-  SRC="$(git -C "$SCRIPT_DIR/.." rev-parse --show-toplevel 2>/dev/null || true)"
+  SRC="$(git -c safe.directory='*' -C "$SCRIPT_DIR/.." rev-parse --show-toplevel 2>/dev/null || true)"
   [[ -n "$SRC" ]] || die "not running inside a git checkout — pass --repo URL to install from a git remote"
   [[ "$(realpath "$SRC")" != "$(realpath "$INSTALL_DIR")" ]] \
     || die "--dir is the checkout itself; pick a different install location or pass --repo"

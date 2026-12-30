@@ -16,7 +16,13 @@
 #
 # install.sh — one-shot installer / upgrader for the Web Traffic Simulator.
 #
-# Run it as root from a checkout of this repo:
+# The quickest path on a fresh server — no checkout needed, the script
+# clones the public repo itself:
+#
+#     sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/brstuckey/web-traffic-simulator/main/deploy/install.sh)"
+#
+# Or from a checkout of this repo (also the way to install a fork or an
+# offline copy):
 #
 #     sudo ./deploy/install.sh
 #
@@ -27,7 +33,8 @@
 set -euo pipefail
 
 # ---- defaults -------------------------------------------------------------
-REPO_URL=""                      # "" = copy from the checkout this script lives in
+REPO_URL=""                      # "" = auto: this checkout, else the public repo
+PUBLIC_REPO_URL="https://github.com/brstuckey/web-traffic-simulator.git"
 INSTALL_DIR="/opt/trafficsim"
 SERVICE_USER="trafficsim"
 WITH_NETWORK=1                   # root helpers (netfirewall + egress proxy)
@@ -44,9 +51,13 @@ packages, a service user, the app + venv, headless Chromium, the
 systemd units, and (optionally) the root network helpers. Safe to
 re-run at any time to upgrade.
 
+Where the code comes from: run from a checkout and it copies that
+checkout; run standalone (piped through bash -c, or from a zip) and it
+clones the public repo. --repo overrides either.
+
 Options:
-  --repo URL       git URL to clone/update instead of copying from this
-                   checkout (e.g. https://github.com/you/repo.git)
+  --repo URL       install from this git URL instead (clone or update;
+                   e.g. https://github.com/you/repo.git)
   --dir PATH       install location            (default: /opt/trafficsim)
   --user NAME      user the panel service runs as (default: trafficsim;
                    created as a system user if it doesn't exist)
@@ -78,7 +89,9 @@ done
 INSTALL_DIR="${INSTALL_DIR%/}"
 [[ -n "$INSTALL_DIR" && "$INSTALL_DIR" != "/" ]] || { echo "error: --dir must be a real directory" >&2; exit 2; }
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# ${BASH_SOURCE[0]:-$0} also works when the script is piped through
+# bash -c (no script file exists in that case).
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 
 # ---- helpers --------------------------------------------------------------
 log()  { printf '==> %s\n' "$*"; }
@@ -108,6 +121,7 @@ write_root_file() {  # write_root_file <content-file> <mode> <dest>
 tmpl() {
   local f="$INSTALL_DIR/deploy/$1"
   [[ -f "$f" ]] || f="$SCRIPT_DIR/$1"
+  [[ -f "$f" ]] || die "no $1 template available — run --dry-run from a checkout or clone"
   printf '%s' "$f"
 }
 
@@ -116,16 +130,22 @@ if (( ! DRYRUN )) && (( EUID != 0 )); then
   die "this installer must run as root (it installs systemd units and root helpers). Try: sudo $0"
 fi
 
-# Where the code comes from when --repo isn't given: the checkout this
-# script lives in (works for private repos and offline installs).
+# Where the code comes from when --repo isn't given:
+#   * inside a git checkout → copy that checkout (forks, offline copies)
+#   * anywhere else (piped through bash -c, a zip, ...) → clone the
+#     public repo
 # safe.directory lets root read a checkout owned by another user — the
 # normal case when installing with sudo from a user's clone.
 SRC=""
 if [[ -z "$REPO_URL" ]]; then
   SRC="$(git -c safe.directory='*' -C "$SCRIPT_DIR/.." rev-parse --show-toplevel 2>/dev/null || true)"
-  [[ -n "$SRC" ]] || die "not running inside a git checkout — pass --repo URL to install from a git remote"
-  [[ "$(realpath "$SRC")" != "$(realpath "$INSTALL_DIR")" ]] \
-    || die "--dir is the checkout itself; pick a different install location or pass --repo"
+  if [[ -z "$SRC" ]]; then
+    REPO_URL="$PUBLIC_REPO_URL"
+    log "not inside a git checkout — will clone $REPO_URL"
+  else
+    [[ "$(realpath "$SRC")" != "$(realpath "$INSTALL_DIR")" ]] \
+      || die "--dir is the checkout itself; pick a different install location"
+  fi
 fi
 
 if command -v ss >/dev/null 2>&1 && ss -ltn 2>/dev/null | grep -qE "[:.]$PORT\b"; then

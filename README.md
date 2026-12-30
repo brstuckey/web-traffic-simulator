@@ -86,9 +86,17 @@ Interactive API docs (OpenAPI/Swagger) are served at `/docs`.
 
 ## Install / run
 
-**Fresh Linux server (recommended):** `sudo ./deploy/install.sh` — a
-one-command, idempotent installer. See [DEPLOY.md](DEPLOY.md) for the full
-guide (options, upgrading, uninstalling, troubleshooting).
+**Fresh Linux server (recommended):**
+
+```bash
+git clone https://github.com/brstuckey/web-traffic-simulator.git
+cd web-traffic-simulator
+sudo ./deploy/install.sh
+```
+
+A one-command, idempotent installer — there's also a no-clone one-liner;
+see [DEPLOY.md](DEPLOY.md) for the full guide (options, upgrading,
+uninstalling, troubleshooting).
 
 **Manual:**
 

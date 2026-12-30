@@ -11,25 +11,24 @@ time to upgrade an existing install.
   Chromium system libraries yourself.
 - **root / sudo** on the server.
 - **~1 GB free disk** (app + venv + headless Chromium) and internet access.
-- A copy of the repo on the server. If the repo is private, or the server
-  has no GitHub access, copy the tree over (scp/rsync) — the installer
-  copies from the local checkout, so the server itself never needs GitHub
-  access.
+
+No need to copy the repo over by hand — the installer clones it itself (or
+copies the checkout it was run from). To install a fork or an offline copy,
+run the script from your own checkout instead.
 
 ## Quick start
 
-From your workstation, get the code onto the server:
+On a fresh server:
+
+```bash
+sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/brstuckey/web-traffic-simulator/main/deploy/install.sh)"
+```
+
+Prefer to read the code first, or install from a clone?
 
 ```bash
 git clone https://github.com/brstuckey/web-traffic-simulator.git
-# — or, without git access on the server —
-rsync -a web-traffic-simulator/ you@server:/opt/src/web-traffic-simulator/
-```
-
-On the server:
-
-```bash
-cd web-traffic-simulator        # or the rsync target
+cd web-traffic-simulator
 sudo ./deploy/install.sh
 ```
 
@@ -41,9 +40,10 @@ traffic.
 
 1. Installs system packages (`python3`, `python3-venv`, `git`, `rsync`, `curl`).
 2. Creates a dedicated system user (`trafficsim` by default) to run the panel.
-3. Copies the repo into the install dir (default `/opt/trafficsim`), or
-   clones/updates it when given `--repo`. The `.git` directory is preserved so
-   the panel's version footer keeps working.
+3. Brings the code into the install dir (default `/opt/trafficsim`): copies
+   the checkout it was run from, or clones/updates the repo otherwise
+   (`--repo` overrides). The `.git` directory is preserved so the panel's
+   version footer keeps working.
 4. Creates the Python venv and installs the pinned requirements.
 5. Downloads headless Chromium (Playwright) into `<install-dir>/ms-playwright`
    and installs its system libraries (apt-based distros).
@@ -69,7 +69,7 @@ What lands where:
 
 | Flag | Default | Purpose |
 |---|---|---|
-| `--repo URL` | — | clone/update from this git URL instead of copying from the checkout |
+| `--repo URL` | auto | install from this git URL instead of the checkout / public-repo default |
 | `--dir PATH` | `/opt/trafficsim` | install location |
 | `--user NAME` | `trafficsim` | user the panel runs as (created as a system user if missing) |
 | `--no-network` | off | skip the root helpers + sudoers rule (panel works without them; the Network section degrades gracefully) |

@@ -173,3 +173,21 @@ async def index():
         BASE / "static" / "index.html",
         headers={"Cache-Control": "no-store"},
     )
+
+
+@app.get("/favicon.svg")
+async def favicon_svg():
+    return FileResponse(
+        BASE / "static" / "favicon.svg",
+        media_type="image/svg+xml",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@app.get("/favicon.png")
+async def favicon_png():
+    return FileResponse(
+        BASE / "static" / "favicon.png",
+        media_type="image/png",
+        headers={"Cache-Control": "no-store"},
+    )

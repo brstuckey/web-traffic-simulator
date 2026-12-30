@@ -98,6 +98,23 @@ user and paths to your install location.
 - A 2 vCPU / 4 GB VM is comfortable up to ~10–15 sessions; for dozens,
   give the VM more RAM/vCPUs.
 
+## Security
+
+The control panel and REST API have **no authentication** and listen on
+all interfaces (`0.0.0.0:8080`) by default. Anyone who can reach the port
+can start/stop crawlers, edit the seed list, and generate traffic from
+your machine.
+
+Run it only on a network you trust. If you need it reachable beyond a
+trusted LAN, put it behind a reverse proxy with TLS + auth, an SSH
+tunnel, or a VPN (e.g., Tailscale) — or bind it to loopback:
+
+```bash
+venv/bin/uvicorn main:app --host 127.0.0.1 --port 8080
+```
+
+The panel speaks plain HTTP — don't type secrets into it.
+
 ## Development
 
 Smoke tests stub the browser stack, so no Chromium is needed:

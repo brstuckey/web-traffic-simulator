@@ -47,11 +47,7 @@ traffic.
 4. Creates the Python venv and installs the pinned requirements.
 5. Downloads headless Chromium (Playwright) into `<install-dir>/ms-playwright`
    and installs its system libraries (apt-based distros).
-6. Installs and starts the systemd units, then health-checks the panel.
-7. Unless `--no-network` is given, also installs the optional root helpers —
-   the `netfirewall` firewall script, the `egress-proxy` forward proxy, their
-   systemd unit, and the narrow sudoers rule the panel service needs to apply
-   the port-8080 firewall.
+6. Installs and starts the systemd unit, then health-checks the panel.
 
 What lands where:
 
@@ -59,11 +55,7 @@ What lands where:
 |---|---|
 | App + venv + Chromium | `/opt/trafficsim` (default `--dir`) |
 | Panel service | `/etc/systemd/system/trafficsim.service` |
-| Egress proxy service | `/etc/systemd/system/trafficsim-egress.service` |
-| Root helpers | `/usr/libexec/trafficsim/{netfirewall,egress-proxy}` |
-| Sudoers rule | `/etc/sudoers.d/trafficsim` |
-| Network config (written on first save in the panel) | `/var/lib/trafficsim/network.json` |
-| Logs | `journalctl -u trafficsim` / `-u trafficsim-egress` |
+| Logs | `journalctl -u trafficsim` |
 
 ## Options
 
@@ -72,7 +64,6 @@ What lands where:
 | `--repo URL` | auto | install from this git URL instead of the checkout / public-repo default |
 | `--dir PATH` | `/opt/trafficsim` | install location |
 | `--user NAME` | `trafficsim` | user the panel runs as (created as a system user if missing) |
-| `--no-network` | off | skip the root helpers + sudoers rule (panel works without them; the Network section degrades gracefully) |
 | `--dry-run` | off | print every action without changing anything |
 
 Examples:
@@ -81,20 +72,17 @@ Examples:
 sudo ./deploy/install.sh --dry-run                  # preview
 sudo ./deploy/install.sh --dir /srv/trafficsim      # custom location
 sudo ./deploy/install.sh --repo git@github.com:you/repo.git
-sudo ./deploy/install.sh --no-network               # panel only
 ```
 
 ## Verify
 
 ```bash
-systemctl status trafficsim trafficsim-egress
+systemctl status trafficsim
 curl -s http://127.0.0.1:8080/api/status | head -c 200
 ```
 
-Then open http://\<server-ip\>:8080/ in a browser. If you installed the
-network helpers, the panel's **Network** section can restrict who reaches the
-panel and pin crawler traffic to a NIC — see the Network section of the
-README.
+Then open http://\<server-ip\>:8080/ in a browser and set a session count to
+begin generating traffic.
 
 ## Upgrading
 
@@ -111,14 +99,11 @@ interrupted by the restart).
 ## Uninstall
 
 ```bash
-sudo systemctl disable --now trafficsim trafficsim-egress
-sudo rm -f /etc/systemd/system/trafficsim.service \
-           /etc/systemd/system/trafficsim-egress.service \
-           /etc/sudoers.d/trafficsim
+sudo systemctl disable --now trafficsim
+sudo rm -f /etc/systemd/system/trafficsim.service
 sudo systemctl daemon-reload
-sudo rm -rf /usr/libexec/trafficsim
 sudo userdel trafficsim                      # if the installer created it
-sudo rm -rf /opt/trafficsim /var/lib/trafficsim
+sudo rm -rf /opt/trafficsim
 ```
 
 ## Troubleshooting
@@ -126,13 +111,6 @@ sudo rm -rf /opt/trafficsim /var/lib/trafficsim
 - **Panel won't start** — `journalctl -u trafficsim -n 50`. The most common
   cause is port 8080 already being used by another process (the installer
   refuses to install in that case).
-- **`netfirewall helper not found`** in the panel's Network section — the root
-  helpers weren't installed (or `--no-network` was used). Re-run the
-  installer without `--no-network`.
-- **Saving the web interfaces fails with a sudo error** — the sudoers rule is
-  missing or names the wrong user. Check
-  `sudo -u <service-user> sudo -n /usr/libexec/trafficsim/netfirewall --clear`
-  and re-run the installer.
 - **Missing-library errors from Chromium** on non-apt distros — install the
   Chromium dependencies manually (e.g. the distro's `chromium` package
   dependencies); `playwright install-deps` only supports apt.
@@ -144,6 +122,4 @@ sudo rm -rf /opt/trafficsim /var/lib/trafficsim
 The panel and REST API have **no authentication** and listen on all
 interfaces. Run it only on a network you trust — or bind it to loopback / put
 it behind a reverse proxy with TLS + auth (see the README's Security
-section). The installer deliberately does **not** apply any firewall rules;
-port-8080 restriction only happens if you enable it from the panel's Network
-section.
+section).

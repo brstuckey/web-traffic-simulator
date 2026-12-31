@@ -61,9 +61,6 @@ Open `http://<host>:8080/` for:
 - **Seed sites** — collapsible editor for the list of sites new walks
   start on (runtime edits; `seeds.txt` is the persistent default).
 - **System load** — CPU and memory charts with 1/5/30/60-minute windows.
-- **Network** — collapsible (collapsed by default); which networks may reach
-  the panel, and which NIC the crawler traffic egresses from (see
-  [Network](#network)).
 - **Visit log** — download a txt file of every page visited.
 - Per-session table: state, current URL (clickable), pages, traffic,
   elapsed, last error.
@@ -85,9 +82,6 @@ Interactive API docs (OpenAPI/Swagger) are served at `/docs`.
 | `/api/reset-stats` | POST | zero the cumulative counters (pages, traffic, duration, per-session); visit log kept |
 | `/api/metrics` | GET `?window=1..60` | CPU/memory samples for the charts |
 | `/api/log` | GET | download `visits.log` (every page visited) |
-| `/api/network` | GET | detected interfaces + current web/egress config |
-| `/api/network/web` | POST `{"web": [...]}` | set which networks may reach the panel |
-| `/api/network/egress` | POST `{"egress": "..."}` | set the egress NIC ("" = direct) |
 
 ## Install / run
 
@@ -115,38 +109,6 @@ venv/bin/uvicorn main:app --host 0.0.0.0 --port 8080
 
 A systemd unit template lives in `deploy/trafficsim.service` — adjust the
 user and paths to your install location (the installer does this for you).
-
-## Network
-
-Two optional controls for where the panel and the crawler traffic live on
-the network. Both are enforced by small root-owned helpers under
-`/usr/libexec/trafficsim/` and configured from the panel's **Network** card.
-
-- **Web interface** — which networks may reach the control panel (TCP/8080).
-  Enforced by an nftables ruleset scoped to port 8080 (`netfirewall`);
-  nothing other than 8080 is touched. At least one network is required, and
-  the connection you're configuring from is always allowed so you can't lock
-  yourself out.
-- **Traffic egress** — which NIC the crawler traffic leaves from. A root
-  forward proxy (`egress-proxy`, a systemd service) binds its upstream
-  sockets to the chosen NIC with `SO_BINDTODEVICE`; Chromium is pointed at
-  it via `--proxy-server`. "Direct" means normal routing (no proxy).
-
-Deployment files live in `deploy/`:
-
-| File | Purpose |
-|---|---|
-| `install.sh` | one-command installer/upgrader for a fresh server (see [DEPLOY.md](DEPLOY.md)) |
-| `trafficsim.service` | the control panel / engine |
-| `trafficsim-egress.service` | the root egress proxy |
-| `egress-proxy` | the egress proxy script |
-| `netfirewall` | the port-8080 firewall helper |
-| `trafficsim.sudoers` | passwordless-sudo rule for `netfirewall` |
-
-Install the units, the helpers, and the sudoers rule (adjusting the user to
-match `trafficsim.service`), then restart the service. The egress proxy and
-firewall helper are optional — the panel works without them (egress stays
-"Direct" and the web restriction simply isn't applied).
 
 ## Sizing notes
 

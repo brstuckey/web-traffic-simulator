@@ -39,13 +39,6 @@ import psutil
 
 from playwright.async_api import async_playwright
 
-import network
-
-# Egress proxy (a root service) that Chromium is routed through when an
-# egress NIC is selected; it pins that traffic to the chosen interface.
-# Empty egress ("direct") means no proxy and normal routing.
-EGRESS_PROXY_URL = "http://127.0.0.1:18080"
-
 # Seed sites for the random walk live in seeds.txt (one URL per line),
 # editable without touching code. The file is read at service start;
 # web-UI edits are runtime-only.
@@ -170,13 +163,6 @@ class TrafficEngine:
             "--disable-blink-features=AutomationControlled",
             "--no-first-run",
         ]
-        # When an egress NIC is selected, route all crawler traffic through
-        # the egress proxy, which pins it to that interface.
-        try:
-            if network.load_state().egress:
-                args.append(f"--proxy-server={EGRESS_PROXY_URL}")
-        except Exception:
-            pass
         try:
             self.browser = await self.playwright.chromium.launch(headless=True, args=args)
         except Exception:
@@ -187,19 +173,6 @@ class TrafficEngine:
         if self.monotonic_start is None:
             self.monotonic_start = time.monotonic()
             self.started_at = datetime.now(timezone.utc)
-
-    async def reload_browser(self) -> None:
-        """Close the current browser so the next launch picks up egress changes.
-
-        Live sessions recover on their next loop iteration (the browser is
-        relaunched with the new egress setting and their contexts are rebuilt).
-        """
-        if self.browser is not None:
-            try:
-                await self.browser.close()
-            except Exception:
-                pass
-            self.browser = None
 
     async def shutdown(self) -> None:
         self._stop.set()

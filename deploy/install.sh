@@ -37,19 +37,16 @@ REPO_URL=""                      # "" = auto: this checkout, else the public rep
 PUBLIC_REPO_URL="https://github.com/brstuckey/web-traffic-simulator.git"
 INSTALL_DIR="/opt/trafficsim"
 SERVICE_USER="trafficsim"
-WITH_NETWORK=1                   # root helpers (netfirewall + egress proxy)
 DRYRUN=0
 PORT=8080
-EGRESS_PORT=18080                # the egress proxy's listen port
 
 usage() {
   cat <<'EOF'
 Usage: sudo ./deploy/install.sh [options]
 
 Installs the Web Traffic Simulator on a fresh Linux server: system
-packages, a service user, the app + venv, headless Chromium, the
-systemd units, and (optionally) the root network helpers. Safe to
-re-run at any time to upgrade.
+packages, a service user, the app + venv, headless Chromium, and the
+systemd units. Safe to re-run at any time to upgrade.
 
 Where the code comes from: run from a checkout and it copies that
 checkout; run standalone (piped through bash -c, or from a zip) and it
@@ -61,8 +58,6 @@ Options:
   --dir PATH       install location            (default: /opt/trafficsim)
   --user NAME      user the panel service runs as (default: trafficsim;
                    created as a system user if it doesn't exist)
-  --no-network     skip the root helpers (netfirewall, egress proxy) and
-                   the sudoers rule; the panel works without them
   --dry-run        print what would be done, change nothing
   -h, --help       show this help
 
@@ -79,7 +74,6 @@ while [[ $# -gt 0 ]]; do
     --repo)       REPO_URL="${2:?--repo needs a URL}"; shift 2;;
     --dir)        INSTALL_DIR="${2:?--dir needs a path}"; shift 2;;
     --user)       SERVICE_USER="${2:?--user needs a name}"; shift 2;;
-    --no-network) WITH_NETWORK=0; shift;;
     --dry-run)    DRYRUN=1; shift;;
     -h|--help)    usage; exit 0;;
     *)            echo "error: unknown option: $1" >&2; usage >&2; exit 2;;
@@ -127,7 +121,7 @@ tmpl() {
 
 # ---- preflight ------------------------------------------------------------
 if (( ! DRYRUN )) && (( EUID != 0 )); then
-  die "this installer must run as root (it installs systemd units and root helpers). Try: sudo $0"
+  die "this installer must run as root (it installs systemd units). Try: sudo $0"
 fi
 
 # Where the code comes from when --repo isn't given:
@@ -197,7 +191,7 @@ else
   run rsync -a --delete \
     --exclude 'venv/' --exclude '__pycache__/' --exclude '*.pyc' \
     --exclude '.pytest_cache/' --exclude 'ms-playwright/' \
-    --exclude 'visits.log' --exclude 'network.json' \
+    --exclude 'visits.log' \
     "$SRC/" "$INSTALL_DIR/"
 fi
 run chown -R "$SERVICE_USER:$SERVICE_GROUP" "$INSTALL_DIR"
@@ -235,59 +229,24 @@ else
   warn "playwright install-deps only supports apt-based distros; on this system install the Chromium dependencies manually"
 fi
 
-# ---- 6. runtime dirs ------------------------------------------------------
-log "preparing /var/lib/trafficsim (network config lives here)"
-run install -d -m 0750 -o "$SERVICE_USER" -g "$SERVICE_GROUP" /var/lib/trafficsim
-# On an adopted machine the dir (and files in it) may still be owned by the
-# old user — hand the whole thing to the service user.
-run chown -R "$SERVICE_USER:$SERVICE_GROUP" /var/lib/trafficsim
-
-# ---- 7. systemd units -----------------------------------------------------
+# ---- 6. systemd units -----------------------------------------------------
 log "installing systemd units"
 tmp_unit="$(mktemp)"
-tmp_sudoers="$(mktemp)"
-trap 'rm -f "$tmp_unit" "$tmp_sudoers"' EXIT
+trap 'rm -f "$tmp_unit"' EXIT
 
 sed -e "s|/opt/trafficsim|$INSTALL_DIR|g" \
     -e "s|^User=trafficsim$|User=$SERVICE_USER|" \
     "$(tmpl trafficsim.service)" > "$tmp_unit"
 write_root_file "$tmp_unit" 0644 /etc/systemd/system/trafficsim.service
-
-if (( WITH_NETWORK )); then
-  write_root_file "$(tmpl trafficsim-egress.service)" 0644 \
-    /etc/systemd/system/trafficsim-egress.service
-fi
 run systemctl daemon-reload
 
-# ---- 8. root network helpers (optional) -----------------------------------
-if (( WITH_NETWORK )); then
-  log "installing root helpers in /usr/libexec/trafficsim"
-  run install -d -m 0755 -o root -g root /usr/libexec/trafficsim
-  run install -m 0755 -o root -g root "$(tmpl netfirewall)" \
-    /usr/libexec/trafficsim/netfirewall
-  run install -m 0755 -o root -g root "$(tmpl egress-proxy)" \
-    /usr/libexec/trafficsim/egress-proxy
-
-  log "installing sudoers rule for $SERVICE_USER"
-  sed "s/^trafficsim /$SERVICE_USER /" "$(tmpl trafficsim.sudoers)" > "$tmp_sudoers"
-  if (( DRYRUN )); then
-    printf 'DRY-RUN: visudo -cf + write /etc/sudoers.d/trafficsim (mode 0440)\n'
-  else
-    visudo -cf "$tmp_sudoers" || die "generated sudoers rule failed validation — not installed"
-    run install -m 0440 -o root -g root "$tmp_sudoers" /etc/sudoers.d/trafficsim
-  fi
-fi
-
-# ---- 9. enable + start ----------------------------------------------------
+# ---- 7. enable + start ----------------------------------------------------
 log "enabling and starting services"
 run systemctl enable trafficsim.service
 # restart (not just --now) so an upgrade actually picks up new code
 run systemctl restart trafficsim.service
-if (( WITH_NETWORK )); then
-  run systemctl enable --now trafficsim-egress.service
-fi
 
-# ---- 10. health check -----------------------------------------------------
+# ---- 8. health check -----------------------------------------------------
 if (( DRYRUN )); then
   log "dry run complete — nothing was changed"
   exit 0
@@ -301,25 +260,15 @@ for _ in $(seq 1 15); do
 done
 (( up )) || die "panel did not answer on port $PORT within 30 s — check: journalctl -u trafficsim -n 50"
 
-if (( WITH_NETWORK )); then
-  if ss -ltn 2>/dev/null | grep -q "127.0.0.1:$EGRESS_PORT"; then
-    log "egress proxy is listening on 127.0.0.1:$EGRESS_PORT"
-  else
-    warn "egress proxy is not listening on 127.0.0.1:$EGRESS_PORT — check: journalctl -u trafficsim-egress -n 50"
-  fi
-fi
-
 # ---- summary --------------------------------------------------------------
 server_ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
-unit_list="trafficsim"
-if (( WITH_NETWORK )); then unit_list="trafficsim + trafficsim-egress"; fi
 cat <<EOF
 
 Web Traffic Simulator is installed and running.
 
   panel:     http://${server_ip:-<server-ip>}:$PORT/
   app dir:   $INSTALL_DIR
-  service:   systemctl status $unit_list
+  service:   systemctl status trafficsim
   logs:      journalctl -u trafficsim -f
 
 To upgrade later: update the checkout (or --repo remote) and re-run this

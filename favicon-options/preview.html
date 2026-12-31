@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Favicon options — Web Traffic Simulator</title>
+<style>
+  :root { --bg:#0d1117; --panel:#161b22; --border:#30363d; --text:#e6edf3; --muted:#8b949e; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; background:var(--bg); color:var(--text); }
+  header { padding:20px 28px; border-bottom:1px solid var(--border); }
+  h1 { font-size:20px; margin:0 0 4px; }
+  .sub { color:var(--muted); font-size:13px; }
+  main { padding:28px; max-width:1100px; margin:0 auto; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:20px; }
+  .option { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:20px; }
+  .option h2 { font-size:16px; margin:0 0 2px; }
+  .option .desc { color:var(--muted); font-size:13px; margin:0 0 16px; }
+  .row { display:flex; align-items:center; gap:18px; flex-wrap:wrap; }
+  .cell { text-align:center; }
+  .cell .lbl { color:var(--muted); font-size:11px; margin-top:6px; }
+  .tabbar { display:flex; gap:6px; align-items:flex-end; margin-top:16px; }
+  .tab { display:flex; align-items:center; gap:8px; padding:7px 14px; border-radius:8px 8px 0 0; font-size:12px; }
+  .tab.dark { background:#21262d; color:var(--text); }
+  .tab.light { background:#ffffff; color:#24292f; }
+  .sw { width:16px; height:16px; flex:none; }
+  .sw32 { width:32px; height:32px; }
+  .sw64 { width:64px; height:64px; }
+  .note { color:var(--muted); font-size:12px; margin-top:24px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Favicon options — Web Traffic Simulator</h1>
+  <div class="sub">Each option shown at 16 / 32 / 64&nbsp;px, plus a simulated browser tab on dark and light backgrounds.</div>
+</header>
+<main>
+  <div class="grid" id="grid"></div>
+  <div class="note">Pick one and I'll wire it into the panel (as an SVG favicon + a PNG fallback for older browsers) and commit it.</div>
+</main>
+
+<script>
+const ICONS = {
+  walk: {
+    title: "Random walk",
+    desc: "A path hopping between nodes — the crawl itself. Most on-the-nose for what the tool does.",
+    svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#0d1117"/><path d="M13 45 L25 30 L37 38 L51 20" fill="none" stroke="#58a6ff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="13" cy="45" r="4.5" fill="#3fb950"/><circle cx="25" cy="30" r="4" fill="#58a6ff"/><circle cx="37" cy="38" r="4" fill="#58a6ff"/><circle cx="51" cy="20" r="5.5" fill="#f0883e"/></svg>'
+  },
+  globe: {
+    title: "Network globe",
+    desc: "A globe with nodes — the classic &ldquo;web&rdquo; symbol. Reads well, very recognizable.",
+    svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#0d1117"/><circle cx="32" cy="32" r="18" fill="none" stroke="#58a6ff" stroke-width="3.5"/><ellipse cx="32" cy="32" rx="8.5" ry="18" fill="none" stroke="#58a6ff" stroke-width="2.5"/><line x1="14.5" y1="32" x2="49.5" y2="32" stroke="#58a6ff" stroke-width="2.5"/><circle cx="32" cy="14" r="4" fill="#3fb950"/><circle cx="50" cy="32" r="4" fill="#3fb950"/><circle cx="23" cy="45" r="4" fill="#f0883e"/></svg>'
+  },
+  pulse: {
+    title: "Traffic pulse",
+    desc: "An activity line — matches the traffic charts in the panel. Clean at small sizes.",
+    svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#0d1117"/><path d="M10 40 L22 40 L28 22 L36 46 L42 33 L54 33" fill="none" stroke="#3fb950" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="54" cy="33" r="4" fill="#3fb950"/></svg>'
+  },
+  browser: {
+    title: "Browser + cursor",
+    desc: "A browser window with a pointer clicking — &ldquo;simulated browsing&rdquo; made literal.",
+    svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#0d1117"/><rect x="12" y="14" width="40" height="36" rx="5" fill="none" stroke="#58a6ff" stroke-width="3.5"/><line x1="12" y1="24" x2="52" y2="24" stroke="#58a6ff" stroke-width="3"/><circle cx="18" cy="19" r="2" fill="#f85149"/><circle cx="24" cy="19" r="2" fill="#d29922"/><circle cx="30" cy="19" r="2" fill="#3fb950"/><path d="M30 31 L30 46 L34 42 L37.5 48.5 L40.5 47 L37 40.5 L42.5 40 Z" fill="#e6edf3" stroke="#0d1117" stroke-width="1.2"/></svg>'
+  },
+  bars: {
+    title: "Rising bars",
+    desc: "Ascending bars — traffic volume. The simplest, boldest option; reads perfectly at 16&nbsp;px.",
+    svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#0d1117"/><rect x="14" y="38" width="8" height="12" rx="2" fill="#58a6ff"/><rect x="26" y="30" width="8" height="20" rx="2" fill="#58a6ff"/><rect x="38" y="20" width="8" height="30" rx="2" fill="#3fb950"/></svg>'
+  }
+};
+
+const grid = document.getElementById("grid");
+for (const [key, ic] of Object.entries(ICONS)) {
+  const el = document.createElement("div");
+  el.className = "option";
+  el.innerHTML =
+    "<h2>" + ic.title + "</h2>" +
+    '<p class="desc">' + ic.desc + "</p>" +
+    '<div class="row">' +
+      '<div class="cell"><div class="sw64">' + ic.svg + '</div><div class="lbl">64px</div></div>' +
+      '<div class="cell"><div class="sw32">' + ic.svg + '</div><div class="lbl">32px</div></div>' +
+      '<div class="cell"><div class="sw">' + ic.svg + '</div><div class="lbl">16px</div></div>' +
+    "</div>" +
+    '<div class="tabbar">' +
+      '<div class="tab dark"><span class="sw">' + ic.svg + '</span>Web Traffic Simulator</div>' +
+      '<div class="tab light"><span class="sw">' + ic.svg + '</span>Web Traffic Simulator</div>' +
+    "</div>";
+  // make the inner SVGs fill their containers
+  el.querySelectorAll("svg").forEach((s) => { s.style.width = "100%"; s.style.height = "100%"; s.style.display = "block"; });
+  grid.appendChild(el);
+}
+</script>
+</body>
+</html>

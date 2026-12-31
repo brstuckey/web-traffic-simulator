@@ -89,7 +89,11 @@ async def open_upstream(host: str, port: int):
     except OSError:
         sock.close()
         raise
-    return await asyncio.open_connection(sock=sock)
+    try:
+        return await asyncio.open_connection(sock=sock)
+    except Exception:
+        sock.close()
+        raise
 
 
 async def pump(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -133,7 +137,24 @@ async def handle_connect(reader: asyncio.StreamReader, writer: asyncio.StreamWri
             break
     writer.write(b"HTTP/1.1 200 Connection Established\r\n\r\n")
     await writer.drain()
-    await asyncio.gather(pump(reader, up_w), pump(up_r, writer))
+    # Run both directions concurrently; when either side finishes, tear the
+    # whole tunnel down (cancel the other pump and close both sockets).
+    # Without this, a peer that keeps an idle tunnel open would pin both
+    # sockets (and their fds) forever.
+    tasks = [
+        asyncio.ensure_future(pump(reader, up_w)),
+        asyncio.ensure_future(pump(up_r, writer)),
+    ]
+    _done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+    for t in pending:
+        t.cancel()
+    if pending:
+        await asyncio.gather(*pending, return_exceptions=True)
+    for w in (up_w, writer):
+        try:
+            w.close()
+        except Exception:
+            pass
 
 
 async def handle_absolute(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, target: str) -> None:

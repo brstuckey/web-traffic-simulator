@@ -28,6 +28,7 @@ wire bytes (via CDP Network domain), plus aggregate totals.
 from __future__ import annotations
 
 import asyncio
+import os
 import random
 import time
 from collections import deque
@@ -39,10 +40,28 @@ import psutil
 
 from playwright.async_api import async_playwright
 
+_APP_DIR = Path(__file__).resolve().parent
+
 # Seed sites for the random walk live in seeds.txt (one URL per line),
 # editable without touching code. The file is read at service start;
 # web-UI edits are runtime-only.
-SEEDS_FILE = Path(__file__).resolve().parent / "seeds.txt"
+SEEDS_FILE = _APP_DIR / "seeds.txt"
+
+# Writable state (the visit log) lives here. Override with TRAFFICSIM_DATA_DIR
+# so a container can point it at a mounted volume instead of the app dir.
+DATA_DIR = Path(os.environ.get("TRAFFICSIM_DATA_DIR", "").strip() or _APP_DIR)
+LOG_PATH = DATA_DIR / "visits.log"
+try:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+except Exception:
+    pass
+
+# Set TRAFFICSIM_NO_SANDBOX=1 in containers (or wherever unprivileged user
+# namespaces are unavailable) to skip the sandboxed launch attempt entirely
+# instead of discovering it by failing over.
+_NO_SANDBOX = os.environ.get("TRAFFICSIM_NO_SANDBOX", "").strip().lower() in (
+    "1", "true", "yes", "on",
+)
 
 FALLBACK_SEEDS = [
     "https://google.com/",
@@ -72,9 +91,6 @@ def load_seeds() -> list[str]:
 DEFAULT_DELAY_MEDIAN = 9.0
 DEFAULT_DELAY_STD = 4.0
 
-# Append-only log of every page visited (downloadable via /api/log).
-LOG_PATH = Path(__file__).resolve().parent / "visits.log"
-
 # Fallback Chrome major for the user agent; the real one is derived from
 # the bundled browser at runtime.
 DEFAULT_CHROME_MAJOR = "142"
@@ -91,6 +107,29 @@ SKIP_EXTENSIONS = (
 SKIP_SUBSTRINGS = ("logout", "signout", "sign_out", "log_out", "/delete")
 
 MAX_VISITED = 5000
+
+CGROUP_DIR = Path("/sys/fs/cgroup")
+
+
+def _cgroup_v2() -> dict | None:
+    """Container CPU/memory limits + usage from cgroup v2, or None when this
+    isn't a cgroup-v2 container. Lets the charts report the container's own
+    CPU/memory instead of the host's (psutil would show host values)."""
+    try:
+        quota_s, period_s = (CGROUP_DIR / "cpu.max").read_text().split()
+        stats = dict(
+            line.split()[:2]
+            for line in (CGROUP_DIR / "cpu.stat").read_text().splitlines()
+        )
+        mem_max_s = (CGROUP_DIR / "memory.max").read_text().strip()
+        return {
+            "vcpus": None if quota_s == "max" else float(quota_s) / float(period_s),
+            "cpu_usec": float(stats["usage_usec"]),
+            "mem_used": int((CGROUP_DIR / "memory.current").read_text()),
+            "mem_total": None if mem_max_s == "max" else int(mem_max_s),
+        }
+    except Exception:
+        return None
 
 
 class Session:
@@ -150,6 +189,7 @@ class TrafficEngine:
         self._lock = asyncio.Lock()
         self.samples: deque = deque(maxlen=2000)  # ~66 min at 2 s samples
         self._metrics_task: asyncio.Task | None = None
+        self._cpu_prev: tuple[float, float] | None = None  # cgroup CPU delta
 
     # ---- lifecycle -------------------------------------------------------
     async def ensure_browser(self) -> None:
@@ -163,6 +203,8 @@ class TrafficEngine:
             "--disable-blink-features=AutomationControlled",
             "--no-first-run",
         ]
+        if _NO_SANDBOX:
+            args.append("--no-sandbox")
         try:
             self.browser = await self.playwright.chromium.launch(headless=True, args=args)
         except Exception:
@@ -252,13 +294,13 @@ class TrafficEngine:
         s.state = "stopped"
         self.sessions.pop(s.id, None)  # table shows live sessions only
 
-    async def pause(self) -> None:
+    def pause(self) -> None:
         self.paused = True
         for s in self.sessions.values():
             if s.state in ("starting", "running"):
                 s.state = "paused"
 
-    async def resume(self) -> None:
+    def resume(self) -> None:
         self.paused = False
         for s in self.sessions.values():
             if s.state == "paused":
@@ -444,20 +486,26 @@ class TrafficEngine:
             await asyncio.sleep(0.2)
         return paused_total
 
-    async def _extract_links(self, s: Session) -> list[str]:
+    @staticmethod
+    def _browsable(h: str) -> bool:
+        """http(s) link that isn't a binary/media/document file."""
+        return h.startswith(("http://", "https://")) and not urlparse(h).path.lower().endswith(SKIP_EXTENSIONS)
+
+    async def _page_hrefs(self, s: Session) -> list[str]:
+        """All hrefs on the current page (empty if the page is unreadable)."""
         try:
-            hrefs = await s.page.eval_on_selector_all(
+            return await s.page.eval_on_selector_all(
                 "a[href]", "els => els.map(e => e.href)"
             )
         except Exception:
             return []
+
+    async def _extract_links(self, s: Session) -> list[str]:
         out: list[str] = []
-        for h in hrefs:
-            if not h.startswith(("http://", "https://")):
+        for h in await self._page_hrefs(s):
+            if not self._browsable(h):
                 continue
             low = h.lower()
-            if urlparse(h).path.lower().endswith(SKIP_EXTENSIONS):
-                continue
             if any(bad in low for bad in SKIP_SUBSTRINGS):
                 continue
             if h.rstrip("/") == s.url.rstrip("/"):
@@ -467,17 +515,7 @@ class TrafficEngine:
 
     async def _next_link(self, s: Session) -> str | None:
         """Fallback link picker used after a failed navigation."""
-        try:
-            hrefs = await s.page.eval_on_selector_all(
-                "a[href]", "els => els.map(e => e.href)"
-            )
-        except Exception:
-            return None
-        cands = [
-            h for h in hrefs
-            if h.startswith(("http://", "https://"))
-            and not urlparse(h).path.lower().endswith(SKIP_EXTENSIONS)
-        ]
+        cands = [h for h in await self._page_hrefs(s) if self._browsable(h)]
         return s.rng.choice(cands) if cands else None
 
     def _pick_link(self, s: Session, links: list[str]) -> str | None:
@@ -512,24 +550,49 @@ class TrafficEngine:
     async def _metrics_loop(self) -> None:
         while True:
             try:
-                cpu = psutil.cpu_percent(interval=None)
-                mem = psutil.virtual_memory()
+                cg = _cgroup_v2()
+                if cg is not None:
+                    cpu = self._container_cpu_pct(cg)
+                    mem_mb = cg["mem_used"] / 1048576
+                else:
+                    cpu = psutil.cpu_percent(interval=None)
+                    mem_mb = psutil.virtual_memory().used / 1048576
                 self.samples.append({
                     "t": time.time(),
                     "cpu": round(cpu, 1),
-                    "mem": round(mem.used / 1048576, 1),
+                    "mem": round(mem_mb, 1),
                 })
             except Exception:
-                pass  # a transient psutil error shouldn't kill the charts
+                pass  # a transient sampling error shouldn't kill the charts
             await asyncio.sleep(2)
+
+    def _container_cpu_pct(self, cg: dict) -> float:
+        """CPU % of the container's quota from a cgroup v2 snapshot, measured
+        as a delta against the previous sample. 0.0 until the second lands."""
+        vcpus = cg["vcpus"] or psutil.cpu_count()
+        now = time.monotonic()
+        pct = 0.0
+        if self._cpu_prev is not None:
+            d_wall = now - self._cpu_prev[0]
+            d_cpu_s = cg["cpu_usec"] / 1e6 - self._cpu_prev[1]
+            if d_wall > 0:
+                pct = max(0.0, min(100.0, 100.0 * d_cpu_s / (d_wall * vcpus)))
+        self._cpu_prev = (now, cg["cpu_usec"])
+        return pct
 
     def metrics(self, window_min: int) -> dict:
         cutoff = time.time() - window_min * 60
         pts = [p for p in self.samples if p["t"] >= cutoff]
-        mem = psutil.virtual_memory()
+        cg = _cgroup_v2()
+        if cg is not None:
+            vcpus = cg["vcpus"] or psutil.cpu_count()
+            mem_total = cg["mem_total"] if cg["mem_total"] is not None else psutil.virtual_memory().total
+        else:
+            vcpus = psutil.cpu_count()
+            mem_total = psutil.virtual_memory().total
         return {
-            "vcpus": psutil.cpu_count(),
-            "mem_total_mb": round(mem.total / 1048576, 1),
+            "vcpus": vcpus,
+            "mem_total_mb": round(mem_total / 1048576, 1),
             "window_min": window_min,
             "points": pts,
         }

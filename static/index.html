@@ -218,7 +218,7 @@ function render(d) {
         '<td class="num">' + s.pages.toLocaleString() + "</td>" +
         '<td class="num">' + fmtMB(s.mb) + "</td>" +
         '<td class="num">' + fmtDur(s.elapsed_s) + "</td>" +
-        '<td class="err">' + (s.last_error || "") + "</td>" +
+        '<td class="err">' + esc(s.last_error || "") + "</td>" +
         "</tr>"
       ).join("")
     : '<tr><td colspan="7" class="muted">No sessions yet — set a session count above.</td></tr>';

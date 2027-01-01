@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import time
@@ -24,6 +25,7 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from engine import LOG_PATH, TrafficEngine
@@ -49,8 +51,16 @@ def _repo_url() -> str | None:
     return None
 
 
+# Container/bare-metal override: when TRAFFICSIM_VERSION is set (e.g. baked
+# in at image build time), report it instead of shelling out to git. There's
+# no .git in a container, so this is also what keeps the footer meaningful.
+_VERSION_OVERRIDE = os.environ.get("TRAFFICSIM_VERSION", "").strip()
+
+
 def _git_version() -> dict:
     """Deployed commit info from the app's git repo (best-effort)."""
+    if _VERSION_OVERRIDE:
+        return {"commit": _VERSION_OVERRIDE, "committed": None, "repo": None}
     try:
         out = subprocess.run(
             ["git", "-C", str(BASE), "log", "-1", "--format=%h%x1f%cI"],
@@ -116,13 +126,13 @@ async def set_sessions(t: SessionTarget):
 
 @app.post("/api/pause")
 async def pause():
-    await engine.pause()
+    engine.pause()
     return engine.status()
 
 
 @app.post("/api/resume")
 async def resume():
-    await engine.resume()
+    engine.resume()
     return engine.status()
 
 
@@ -181,19 +191,20 @@ async def index():
     )
 
 
-@app.get("/favicon.svg")
-async def favicon_svg():
-    return FileResponse(
-        BASE / "static" / "favicon.svg",
-        media_type="image/svg+xml",
-        headers={"Cache-Control": "no-store"},
-    )
+# Everything else under static/ (favicons, any future assets). Registered
+# last so the API routes above keep precedence. The explicit "/" route wins
+# for the panel itself and keeps Cache-Control: no-store, so the UI never
+# goes stale after an upgrade.
+app.mount("/", StaticFiles(directory=BASE / "static", html=True), name="static")
 
 
-@app.get("/favicon.png")
-async def favicon_png():
-    return FileResponse(
-        BASE / "static" / "favicon.png",
-        media_type="image/png",
-        headers={"Cache-Control": "no-store"},
+if __name__ == "__main__":
+    # Convenience runner for containers / manual use; TRAFFICSIM_HOST and
+    # TRAFFICSIM_PORT override the bind address.
+    import uvicorn
+
+    uvicorn.run(
+        app,
+        host=os.environ.get("TRAFFICSIM_HOST", "0.0.0.0"),
+        port=int(os.environ.get("TRAFFICSIM_PORT", "8080")),
     )
